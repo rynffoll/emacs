@@ -702,7 +702,7 @@ Related issues:
   (setq tab-bar-close-button-show nil)
   (setq tab-bar-new-tab-choice "*scratch*")
   (setq tab-bar-tab-hints t)
-  (setq tab-bar-tab-name-truncated-max 26)
+  (setq tab-bar-tab-name-truncated-max 24)
   ;; (setq tab-bar-separator " ")
   (setq tab-bar-separator "")
   (setq tab-bar-auto-width nil)
