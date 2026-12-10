@@ -25,27 +25,36 @@
 
 ;; A base for buffers an AI agent generates to show something: a
 ;; dashboard of a running process, refreshed by `revert-buffer' and a
-;; timer, or a one-off report.  The buffer is named "*ai: TITLE*", is
-;; in `ai-buffer-mode' and keeps buffer-local:
+;; timer, or a one-off report.  The buffer is named
+;; "*ai[PROJECT]: NAME*", or "*ai: NAME*" outside a project, is in
+;; `ai-buffer-mode' and keeps buffer-local:
 ;;
 ;; - `ai-buffer-render-function': inserts the contents for STATE;
 ;; - `ai-buffer-state-file': the JSON file read as STATE, or nil;
-;; - `ai-buffer-refresh-interval': seconds between refreshes, or nil.
+;; - `ai-buffer-refresh-interval': seconds between refreshes, or nil;
+;; - `ai-buffer-name' and `ai-buffer-header': the header line's text.
 ;;
 ;; `ai-buffer-display' sets them on each call:
 ;;
-;;   (ai-buffer-display "reindex" #'my-reindex--render
+;;   (ai-buffer-display :name "reindex" :render #'my-reindex--render
 ;;                      :state-file "/tmp/reindex/state.json" :interval 5)
 ;;
-;;   (ai-buffer-display "note" (lambda (_) (insert "Done.")))
+;;   (ai-buffer-display :name "note" :render (lambda (_) (insert "Done.")))
+;;
+;;   (ai-buffer-display :name "FEED-2704" :header "gRPC interceptors"
+;;                      :render #'my-feed--render)
+;;
+;; Functions the buffer needs on global hooks go in :hooks; they are
+;; removed with the buffer.  Anything else to undo, e.g. a watch or a
+;; process, goes in :cleanup, called then too.
 ;;
 ;; The render function inserts any contents, with the buffer's window
 ;; selected.  The mode re-renders when the window size changes.  The
-;; header line shows the title and, on the right, the render time, the
-;; refresh interval and a flag for an invalid state file; an indicator
-;; blinks before them while the refresh timer runs.  A failed render
-;; shows its error instead of the contents.  The timer skips a buffer
-;; no window shows.
+;; header line shows the name, the header and, on the right, the
+;; render time, the refresh interval and a flag for an invalid state
+;; file; an indicator blinks before them while the refresh timer
+;; runs.  A failed render shows its error instead of the contents.  The
+;; timer skips a buffer no window shows.
 ;;
 ;; `ai-buffer-color' and `ai-buffer-shade' take colors from faces, for
 ;; SVG rendering.
@@ -55,6 +64,7 @@
 (require 'cl-lib)
 (require 'color)
 (require 'blinker)
+(require 'project)
 
 
 (defvar-local ai-buffer-render-function nil
@@ -69,6 +79,12 @@ Objects become alists with symbol keys.")
 (defvar-local ai-buffer-refresh-interval nil
   "Seconds between refreshes, or nil for no timer.")
 
+(defvar-local ai-buffer-name nil
+  "NAME given to `ai-buffer-display', first in the header line.")
+
+(defvar-local ai-buffer-header nil
+  "Text in the header line after `ai-buffer-name', or nil.")
+
 (defvar-local ai-buffer--status nil
   "Right part of the header line, set on each refresh.")
 ;; Keep its `display' and `face' properties in the header line.
@@ -76,6 +92,12 @@ Objects become alists with symbol keys.")
 
 (defvar-local ai-buffer--timer nil
   "Refresh timer, or nil.")
+
+(defvar-local ai-buffer--hooks nil
+  "Alist of (HOOK . FUNCTION) added for the buffer.")
+
+(defvar-local ai-buffer--cleanup-function nil
+  "Function of no arguments undoing the setup, or nil.")
 
 
 (defun ai-buffer--state ()
@@ -130,12 +152,14 @@ Signal `json-error' if invalid."
 
 (defun ai-buffer--tick (buffer)
   "Refresh BUFFER if a window shows it."
-  (when (get-buffer-window buffer t)
+  (when (get-buffer-window buffer 'visible)
     (ai-buffer-refresh buffer)))
 
-(defun ai-buffer--title ()
-  "Return TITLE of the buffer \"*ai: TITLE*\", for the header line."
-  (string-replace "%" "%%" (string-trim (buffer-name) "\\*ai: " "\\*")))
+(defun ai-buffer--buffer-name (name directory)
+  "Return the buffer name for NAME in DIRECTORY's project."
+  (if-let* ((project (project-current nil directory)))
+      (format "*ai[%s]: %s*" (project-name project) name)
+    (format "*ai: %s*" name)))
 
 (defun ai-buffer--indicator ()
   "Return the blinking refresh timer indicator for the header line."
@@ -145,7 +169,7 @@ Signal `json-error' if invalid."
   "Redisplay the indicator in the shown buffers with a refresh timer.
 Return non-nil if there is one.  For `blinker-start'."
   (let (found)
-    (dolist (window (window-list-1 nil 'nomini t) found)
+    (dolist (window (window-list-1 nil 'nomini 'visible) found)
       (with-current-buffer (window-buffer window)
         (when ai-buffer--timer
           (force-mode-line-update)
@@ -162,13 +186,21 @@ Start blinking its indicator too."
                             #'ai-buffer--tick (current-buffer))))
     (blinker-start #'ai-buffer--blink)))
 
+(defun ai-buffer--window-size (window)
+  "Return the body size of WINDOW in pixels, (WIDTH . HEIGHT)."
+  (cons (window-body-width window t) (window-body-height window t)))
+
 (defun ai-buffer--size-change (window)
-  "Re-render WINDOW's buffer in WINDOW.
+  "Re-render WINDOW's buffer in WINDOW unless rendered at its size.
 For the buffer-local `window-size-change-functions'."
-  ;; `ai-buffer-refresh' renders in the selected window if it shows the
-  ;; buffer.
-  (with-selected-window window
-    (ai-buffer-refresh)))
+  ;; PERF: The hook also runs for a window that just got the buffer,
+  ;; rendered already.
+  (unless (equal (window-parameter window 'ai-buffer-size)
+                 (ai-buffer--window-size window))
+    ;; `ai-buffer-refresh' renders in the selected window if it shows
+    ;; the buffer.
+    (with-selected-window window
+      (ai-buffer-refresh))))
 
 (defun ai-buffer--rgb (face &optional attribute)
   "Return the ATTRIBUTE color of FACE as RGB, or nil if unknown.
@@ -213,7 +245,9 @@ Start the refresh timer if `ai-buffer-refresh-interval' is set."
       (condition-case-unless-debug err
           (save-selected-window
             (when-let* ((window (get-buffer-window nil t)))
-              (select-window window 'norecord))
+              (select-window window 'norecord)
+              (set-window-parameter window 'ai-buffer-size
+                                    (ai-buffer--window-size window)))
             (funcall ai-buffer-render-function state))
         (error
          (erase-buffer)
@@ -229,6 +263,16 @@ Start the refresh timer if `ai-buffer-refresh-interval' is set."
         (set-window-point window pos))
       (ai-buffer--schedule))))
 
+(defun ai-buffer--cleanup ()
+  "Undo the setup of the current buffer: timer, hooks, :cleanup."
+  (ai-buffer--cancel-timer)
+  (pcase-dolist (`(,hook . ,function) ai-buffer--hooks)
+    (remove-hook hook function))
+  (setq ai-buffer--hooks nil)
+  (when-let* ((cleanup ai-buffer--cleanup-function))
+    (setq ai-buffer--cleanup-function nil)
+    (funcall cleanup)))
+
 (defun ai-buffer-revert (&rest _)
   "The `revert-buffer-function' for `ai-buffer-mode'."
   (ai-buffer-refresh))
@@ -237,33 +281,63 @@ Start the refresh timer if `ai-buffer-refresh-interval' is set."
   "Major mode of buffers generated by an AI agent.
 `ai-buffer-display' sets the buffer up."
   (setq-local revert-buffer-function #'ai-buffer-revert)
-  (setq header-line-format '(" " (:eval (ai-buffer--title)) ai-buffer--status))
+  ;; Each refresh erases the buffer: nothing to undo.
+  (buffer-disable-undo)
+  ;; A symbol's string is shown verbatim: no %-constructs.
+  (setq header-line-format
+        '(" " ai-buffer-name
+          (ai-buffer-header (" " (:propertize ai-buffer-header face shadow)))
+          ai-buffer--status))
   (add-hook 'window-size-change-functions #'ai-buffer--size-change nil t)
-  ;; Re-entering a mode kills the local variables, the timer's too.
-  (add-hook 'change-major-mode-hook #'ai-buffer--cancel-timer nil t)
-  (add-hook 'kill-buffer-hook #'ai-buffer--cancel-timer nil t))
+  ;; Undo the setup first: re-entering a mode kills the local variables.
+  (add-hook 'change-major-mode-hook #'ai-buffer--cleanup nil t)
+  (add-hook 'kill-buffer-hook #'ai-buffer--cleanup nil t))
 
 ;;;###autoload
-(cl-defun ai-buffer-display (title render &key state-file interval)
-  "Display the buffer \"*ai: TITLE*\", rendered by RENDER, and return it.
-Do not select it.  RENDER, STATE-FILE and INTERVAL set
-`ai-buffer-render-function', `ai-buffer-state-file' and
-`ai-buffer-refresh-interval'; `default-directory' is that of the
-selected window's buffer.  An existing buffer is set up anew, its
-timer restarted, and refreshed."
-  (let ((directory (buffer-local-value 'default-directory (window-buffer)))
-        (buffer (get-buffer-create (format "*ai: %s*" title))))
+(cl-defun ai-buffer-display (&key name header render state-file interval
+                                  directory hooks cleanup)
+  "Display the buffer of NAME, rendered by RENDER, and return it.
+Do not select it.  NAME and RENDER are required.  The buffer is named
+\"*ai[PROJECT]: NAME*\" after DIRECTORY's project, or \"*ai: NAME*\"
+outside a project.  NAME, HEADER, RENDER, STATE-FILE and INTERVAL set
+`ai-buffer-name', `ai-buffer-header', `ai-buffer-render-function',
+`ai-buffer-state-file' and `ai-buffer-refresh-interval'.  DIRECTORY,
+the agent's working directory, sets `default-directory', by default
+that of the selected window's buffer.  HOOKS is an alist of (HOOK
+. FUNCTION): each FUNCTION is added to the global HOOK and removed when
+the buffer is killed.  CLEANUP, a function of no arguments, is called
+then too.  An existing buffer is set up anew: its timer, hooks and
+CLEANUP are undone first, then it is refreshed.
+
+`display-buffer' gets the action alist entry `(category . ai-buffer)',
+for `display-buffer-alist'."
+  (unless (and name render)
+    (error ":name and :render are required"))
+  (let* ((directory (if directory
+                        (file-name-as-directory (expand-file-name directory))
+                      (buffer-local-value 'default-directory (window-buffer))))
+         (buffer (get-buffer-create (ai-buffer--buffer-name name directory))))
     (with-current-buffer buffer
       (unless (derived-mode-p 'ai-buffer-mode)
         (ai-buffer-mode))
-      (ai-buffer--cancel-timer)
-      (setq ai-buffer-render-function render
+      (ai-buffer--cleanup)
+      (pcase-dolist (`(,hook . ,function) hooks)
+        (add-hook hook function))
+      (setq ai-buffer--hooks hooks
+            ai-buffer--cleanup-function cleanup
+            ai-buffer-name name
+            ai-buffer-header header
+            ai-buffer-render-function render
             ai-buffer-state-file state-file
             ai-buffer-refresh-interval interval
             default-directory directory))
-    (display-buffer buffer)
+    (display-buffer buffer '(nil (category . ai-buffer)))
     (ai-buffer-refresh buffer)
     buffer))
+
+(defun ai-buffer-get (name directory)
+  "Return the `ai-buffer-display' buffer of NAME in DIRECTORY, or nil."
+  (get-buffer (ai-buffer--buffer-name name directory)))
 
 (provide 'ai-buffer)
 ;;; ai-buffer.el ends here

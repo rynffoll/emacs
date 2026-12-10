@@ -20,9 +20,22 @@ Tell from the request; ask only if it is unclear:
 
 ## 2. The buffer
 
-Make it only with `ai-buffer-display`: its `*ai: TITLE*` name tells the
-user it is agent-made.  To change anything, call it again; add no
-refresh command, key, timer, title or status line of your own.
+Make it only with `ai-buffer-display`; its `*ai[PROJECT]: NAME*` name
+tells the user it is agent-made:
+
+- `:name`: short and stable, e.g. a task id; the same name in the same
+  project updates the same buffer.
+- `:header`: what the task is about.
+- `:directory`: always, your working directory.
+- `:hooks`: functions on global hooks (a status change, a save), never
+  your own `add-hook`.  Such a function calls `ai-buffer-refresh`, not
+  `ai-buffer-display`, and only while `get-buffer-window` shows the
+  buffer.
+- `:cleanup`: anything else to undo with the buffer (a watch, a
+  process).
+
+To change anything, call it again; add no refresh command, key, timer,
+header or status line of your own.
 
 A dashboard: one `.el` file in the session scratchpad, loaded with
 `(load FILE nil t)`, and again after an Emacs restart:
@@ -36,9 +49,12 @@ A dashboard: one `.el` file in the session scratchpad, loaded with
   "Insert the contents for STATE (alist or nil)."
   ...)
 
-(ai-buffer-display "reindex" #'ai-reindex--render
+(ai-buffer-display :name "reindex"
+                   :header "search index of the monorepo"
+                   :render #'ai-reindex--render
                    :state-file "/…/scratchpad/reindex/state.json"
-                   :interval 5)
+                   :interval 5
+                   :directory "/…/project/")
 ```
 
 `:interval` 5–10 s, not shorter than the collector's period: each render
@@ -48,13 +64,13 @@ file: render a placeholder, never signal.
 A one-off display can go inline:
 
 ```sh
-timeout 10 emacsclient -e '(ai-buffer-display "bench" (lambda (_) (insert …)))'
+timeout 10 emacsclient -e "(ai-buffer-display :name \"bench\" :render (lambda (_) (insert …)) :directory \"$PWD\")"
 ```
 
 Always:
 
 - Probe the live Emacs only with bounded forms under `timeout`; a hang
-  needs SIGUSR2 (see emacs-unfreeze).
+  needs SIGUSR2 (see emacs-doctor).
 - Never kill or touch buffers you did not create.
 - No xwidget-webkit: it can crash the user's Emacs.
 
@@ -131,7 +147,7 @@ After each change, before reporting:
 - Measure the contents against the window that shows the buffer:
 
   ```elisp
-  (let ((w (get-buffer-window "*ai: TITLE*" t)))
+  (let ((w (get-buffer-window (ai-buffer-get NAME DIRECTORY) t)))
     (list (window-text-pixel-size w nil nil t)
           (window-body-width w t) (window-body-height w t)))
   ```
