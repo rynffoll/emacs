@@ -222,7 +222,6 @@ For mode hooks of buffers that do not show point."
     "g."  'magit-dispatch
     "gf"  'magit-file-dispatch
     "gg"  'magit-status
-    "g'"  'popbuf-frame-magit-status
     "g SPC" 'popbuf-frame-magit-status
     "gL"  'git-link-dispatch
     "gt"  'git-timemachine
@@ -260,6 +259,10 @@ For mode hooks of buffers that do not show point."
     "Sr"  'desktop-read
 
     "TAB" '(:keymap tab-prefix-map :wk "tab-bar")
+
+    "SPC"     '(:ignore t :wk "popbuf")
+    "SPC g"   'popbuf-frame-magit-status
+    "SPC TAB" '+popbuf-frame-tab-bar-tree
 
     "t"   '(:ignore t :wk "toggle")
     "tc"  'colorful-mode
@@ -781,7 +784,7 @@ Rebuild the header line: its summary blinks too."
   (defun +winum-assign-9-to-tab-bar-tree ()
     "Return 9 in a `tab-bar-tree' window."
     (when (derived-mode-p 'tab-bar-tree-buffer-mode) 9))
-  (defun +tab-bar-tree-popbuf ()
+  (defun +popbuf-frame-tab-bar-tree ()
     "Toggle the tab tree in a `popbuf-frame'."
     (interactive)
     (popbuf-frame #'tab-bar-tree-render '((width . 48)
@@ -797,8 +800,7 @@ Rebuild the header line: its summary blinks too."
   (add-to-list 'tab-bar-format #'tab-bar-tree-format-button)
   :general
   (tab-prefix-map
-   "'" '+tab-bar-tree-popbuf
-   "SPC" '+tab-bar-tree-popbuf)
+   "SPC" '+popbuf-frame-tab-bar-tree)
   ( :keymaps 'tab-bar-tree-buffer-mode-map :states 'normal
     "RET" 'tab-bar-tree-select
     "TAB" 'tab-bar-tree-toggle-group
