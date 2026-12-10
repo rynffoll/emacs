@@ -707,7 +707,8 @@ Related issues:
   (setq tab-bar-separator "")
   (setq tab-bar-auto-width nil)
   (setq tab-bar-tab-name-format-functions
-        '(tab-bar-tab-name-format-truncated
+        '(tab-bar-project-tab-name-format-group
+          tab-bar-tab-name-format-truncated
           ;; After truncation: indicators are never cut.
           tab-bar-status-tab-name-format
           tab-bar-tab-name-format-hints

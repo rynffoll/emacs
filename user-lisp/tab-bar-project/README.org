@@ -66,6 +66,11 @@ tree.  A group comes with its second tab and goes with the last but
 one: a repository with one working tree open has no group, unless
 =tab-bar-project-group-single-tabs= is non-nil.
 
+=tab-bar-project-tab-name-format-group=, for
+=tab-bar-tab-name-format-functions=, shortens the names in a group:
+=app_feature= shows as =feature=, and =app= itself, the main working
+tree, as =tab-bar-project-main-tab-name=.  The tab names stay.
+
 * Configuration
 
 #+begin_src emacs-lisp
@@ -80,6 +85,7 @@ one: a repository with one working tree open has no group, unless
 | =tab-bar-project-name-function=       | name of a new tab; =project-name=     |
 | =tab-bar-project-group-function=      | group of a new tab                    |
 | =tab-bar-project-group-single-tabs=   | group a tab alone in it too; =nil=    |
+| =tab-bar-project-main-tab-name=       | the main working tree; ="main"=       |
 
 Projects with the same name get same-named tabs; set =project-vc-name=
 in =.dir-locals.el= to distinguish them.

@@ -25,13 +25,14 @@
 
 ;; One tab-bar tab per project.  A project tab stores its root in the
 ;; `tab-bar-project-root' tab parameter, which desktop saves.  Its name
-;; and group are set on creation by `tab-bar-project-name-function' and
-;; `tab-bar-project-group-function', through the tab-bar commands so
-;; their hooks run.  `tab-bar-project-group-by-repository' groups the
-;; git working trees of a repository.  A group comes with its second
-;; tab and goes with the last but one, unless
-;; `tab-bar-project-group-single-tabs' is non-nil.  Tabs are looked up
-;; in the selected frame.
+;; and group are set on creation by `tab-bar-project-name-function'
+;; and `tab-bar-project-group-function', through the tab-bar commands
+;; so their hooks run.  `tab-bar-project-group-by-repository' groups
+;; the git working trees of a repository, and
+;; `tab-bar-project-tab-name-format-group' shortens tab names in a
+;; group.  A group comes with its second tab and goes with the last but
+;; one, unless `tab-bar-project-group-single-tabs' is non-nil.  Tabs
+;; are looked up in the selected frame.
 ;;
 ;; `tab-bar-project-mode' remaps `project-switch-project' and
 ;; `project-kill-buffers' to this package's commands, selects the tab of
@@ -67,6 +68,13 @@ Called with one argument, PROJECT.  The default honors `project-vc-name'."
 Called with one argument, PROJECT.  `tab-bar-project-group-by-repository'
 puts the git working trees of a repository in one group."
   :type '(choice (const :tag "No group" nil) function)
+  :group 'tab-bar-project)
+
+(defcustom tab-bar-project-main-tab-name "main"
+  "Name shown for the main working tree of a repository.
+That is a project tab named as its group; see
+`tab-bar-project-tab-name-format-group'."
+  :type 'string
   :group 'tab-bar-project)
 
 (defcustom tab-bar-project-group-single-tabs nil
@@ -127,6 +135,19 @@ For `tab-bar-project-group-function'."
                 (tab-bar-project--repository (project-root project))))))
     ;; A bare repository `proj.git' gives the group `proj'.
     (string-remove-suffix ".git" name)))
+
+;;;###autoload
+(defun tab-bar-project-tab-name-format-group (name tab _i)
+  "Remove TAB's group and \"_\" after it from the start of NAME.
+E.g. \"app_feature\" in the group \"app\" becomes \"feature\", and
+\"app\" becomes `tab-bar-project-main-tab-name'.  Other than project
+tabs keep NAME.  For `tab-bar-tab-name-format-functions', before
+`tab-bar-tab-name-format-truncated'."
+  (let ((group (and (tab-bar-project-root tab)
+                    (funcall tab-bar-tab-group-function tab))))
+    (cond ((not group) name)
+          ((equal name group) tab-bar-project-main-tab-name)
+          (t (string-remove-prefix (concat group "_") name)))))
 
 ;;;###autoload
 (defun tab-bar-project-root (&optional tab)
