@@ -760,6 +760,7 @@ Rebuild the header line: its summary blinks too."
   :init
   (setq tab-bar-theme-height 0.9)
   (setq tab-bar-theme-tab-colors t)
+  (setq tab-bar-theme-tab-inactive-blend 0.8)
   (setq tab-bar-theme-tab-group-background-shift -0.06)
   (setq tab-bar-theme-tab-group-format-functions
         '(tab-bar-status-tab-group-format
