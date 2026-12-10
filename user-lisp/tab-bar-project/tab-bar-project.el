@@ -25,11 +25,13 @@
 
 ;; One tab-bar tab per project.  A project tab stores its root in the
 ;; `tab-bar-project-root' tab parameter, which desktop saves.  Its name
-;; and group are set once, on creation, by `tab-bar-project-name-function'
-;; and `tab-bar-project-group-function', through the tab-bar commands so
-;; their hooks run.  Tabs are looked up in the selected frame only.
-;; `tab-bar-project-group-by-repository' groups the git working trees of
-;; a repository.
+;; and group are set on creation by `tab-bar-project-name-function' and
+;; `tab-bar-project-group-function', through the tab-bar commands so
+;; their hooks run.  `tab-bar-project-group-by-repository' groups the
+;; git working trees of a repository.  A group comes with its second
+;; tab and goes with the last but one, unless
+;; `tab-bar-project-group-single-tabs' is non-nil.  Tabs are looked up
+;; in the selected frame.
 ;;
 ;; `tab-bar-project-mode' remaps `project-switch-project' and
 ;; `project-kill-buffers' to this package's commands, selects the tab of
@@ -67,7 +69,23 @@ puts the git working trees of a repository in one group."
   :type '(choice (const :tag "No group" nil) function)
   :group 'tab-bar-project)
 
+(defcustom tab-bar-project-group-single-tabs nil
+  "If non-nil, group a project tab even when it is alone in its group.
+If nil, a group comes with its second tab and goes with the last but
+one."
+  :type 'boolean
+  :group 'tab-bar-project)
+
 
+(defmacro tab-bar-project--with-groups-in-place (&rest body)
+  "Run BODY with tab group changes that do not move the tab."
+  (declare (indent 0))
+  ;; Not nil: other members, e.g. a tab tree, refresh on a change.
+  `(let ((tab-bar-tab-post-change-group-functions
+          (remq #'tab-bar-move-tab-to-group
+                tab-bar-tab-post-change-group-functions)))
+     ,@body))
+
 (defvar tab-bar-project--prompting nil
   "Non-nil while a command of this package prompts for a project.")
 
@@ -77,6 +95,9 @@ puts the git working trees of a repository in one group."
 
 (defvar tab-bar-project--repository-cache (make-hash-table :test #'equal)
   "Repository directory of each root.")
+
+(defvar tab-bar-project--group-cache (make-hash-table :test #'equal)
+  "(FUNCTION . ROOT) -> the group FUNCTION gives the project at ROOT.")
 
 (defun tab-bar-project--repository (root)
   "Return the git repository directory of working tree ROOT.
@@ -111,11 +132,12 @@ For `tab-bar-project-group-function'."
 (defun tab-bar-project-root (&optional tab)
   "Return the project root of TAB, the current tab by default, or nil."
   (alist-get 'tab-bar-project-root
-             (or tab (assq 'current-tab (funcall tab-bar-tabs-function)))))
+             (or tab (tab-bar--current-tab-find))))
 
 ;;;###autoload
 (defun tab-bar-project-contains-p (tab dir)
-  "Return non-nil if TAB's project root contains directory DIR."
+  "Return non-nil if TAB's project root contains directory DIR.
+DIR is a directory name, as `default-directory'."
   (when-let* ((root (tab-bar-project-root tab)))
     ;; PERF: Expand DIR only if needed: `expand-file-name' scans
     ;; `file-name-handler-alist', and callers may test every tab on
@@ -123,6 +145,32 @@ For `tab-bar-project-group-function'."
     (string-prefix-p root (if (string-prefix-p "/" dir)
                               dir
                             (expand-file-name dir)))))
+
+;;;###autoload
+(defun tab-bar-project-tab (dir &optional tabs)
+  "Return the tab of directory DIR in TABS, or nil.
+That is the tab whose project root contains DIR, the innermost if
+several do.  TABS defaults to those of the selected frame or, in a
+child frame, its parent's."
+  (let (best)
+    (dolist (tab (or tabs
+                     (funcall tab-bar-tabs-function
+                              (or (frame-parent) (selected-frame)))))
+      (when (and (tab-bar-project-contains-p tab dir)
+                 (or (not best)
+                     (> (length (tab-bar-project-root tab))
+                        (length (tab-bar-project-root best)))))
+        (setq best tab)))
+    best))
+
+;;;###autoload
+(defun tab-bar-project-tab-p (tab dir)
+  "Return non-nil if TAB is the tab of directory DIR.
+See `tab-bar-project-tab'.  For `tab-bar-status-tab-predicate'."
+  ;; PERF: The cheap test first: most tabs do not contain DIR.
+  (and (tab-bar-project-contains-p tab dir)
+       (equal (tab-bar-project-root tab)
+              (tab-bar-project-root (tab-bar-project-tab dir)))))
 
 (defun tab-bar-project--tab-index (root)
   "Return the index of the tab with project ROOT in the selected frame."
@@ -144,17 +192,70 @@ Return non-nil if the tab was created."
          (root (tab-bar-project--root project)))
     (if-let* ((index (tab-bar-project--tab-index root)))
         (progn (tab-bar-select-tab (1+ index)) nil)
-      (tab-bar-new-tab)
-      (setf (alist-get 'tab-bar-project-root
-                       (cdr (assq 'current-tab (funcall tab-bar-tabs-function))))
-            root)
-      (tab-bar-rename-tab (funcall tab-bar-project-name-function project))
-      ;; Also clears a group inherited per `tab-bar-new-tab-group'.
-      (tab-bar-change-tab-group
-       (or (and tab-bar-project-group-function
-                (funcall tab-bar-project-group-function project))
-           ""))
+      (tab-bar-project--new-tab project root)
       t)))
+
+(defun tab-bar-project--new-tab (project root)
+  "Create and select the tab of PROJECT, whose root is ROOT."
+  ;; Rightmost: a grouped tab is moved to its group anyway.
+  (let ((tab-bar-new-tab-to 'rightmost))
+    (tab-bar-new-tab))
+  (let* ((group (and tab-bar-project-group-function
+                     (funcall tab-bar-project-group-function project)))
+         ;; Before the new tab gets its root: not a peer of itself.
+         (peers (and group (not tab-bar-project-group-single-tabs)
+                     (tab-bar-project--group-tabs group))))
+    (setf (alist-get 'tab-bar-project-root (cdr (tab-bar--current-tab-find)))
+          root)
+    (tab-bar-rename-tab (funcall tab-bar-project-name-function project))
+    ;; Not moved: a peer would become a new group at the end.
+    (tab-bar-project--with-groups-in-place
+      (dolist (tab peers)
+        (unless (alist-get 'group tab)
+          (tab-bar-change-tab-group group (1+ (tab-bar--tab-index tab))))))
+    (if (and group (or peers tab-bar-project-group-single-tabs))
+        (tab-bar-change-tab-group group)
+      ;; Also clears a group inherited per `tab-bar-new-tab-group'; not
+      ;; moved next to the ungrouped tabs.
+      (tab-bar-project--with-groups-in-place
+        (tab-bar-change-tab-group "")))))
+
+(defun tab-bar-project--root-group (root)
+  "Return the group of the project at ROOT, or nil.
+Per `tab-bar-project-group-function'."
+  ;; PERF: Finding a project walks the file system.
+  (with-memoization (gethash (cons tab-bar-project-group-function root)
+                             tab-bar-project--group-cache)
+    (when-let* ((project (tab-bar-project--project root)))
+      (funcall tab-bar-project-group-function project))))
+
+(defun tab-bar-project--group-tabs (group)
+  "Return the project tabs in GROUP or, without a group, of a project in it."
+  (seq-filter (lambda (tab)
+                (when-let* ((root (tab-bar-project-root tab)))
+                  (equal (or (alist-get 'group tab)
+                             (tab-bar-project--root-group root))
+                         group)))
+              (funcall tab-bar-tabs-function)))
+
+(defun tab-bar-project--ungroup-after-close (tab _last-tab-p)
+  "Ungroup the tab left alone in its group by closing TAB.
+For `tab-bar-tab-pre-close-functions'."
+  (when-let* (((not tab-bar-project-group-single-tabs))
+              (group (alist-get 'group tab))
+              ((tab-bar-project-root tab)))
+    ;; After the close: `tab-bar-close-group-tabs' closes by group.
+    (run-at-time 0 nil #'tab-bar-project--ungroup-single group (selected-frame))))
+
+(defun tab-bar-project--ungroup-single (group frame)
+  "Ungroup the project tab alone in GROUP on FRAME, if any."
+  (when (frame-live-p frame)
+    (with-selected-frame frame
+      (let ((tabs (seq-filter (lambda (tab) (equal (alist-get 'group tab) group))
+                              (funcall tab-bar-tabs-function))))
+        (when (and (length= tabs 1) (tab-bar-project-root (car tabs)))
+          (tab-bar-project--with-groups-in-place
+            (tab-bar-change-tab-group "" (1+ (tab-bar--tab-index (car tabs))))))))))
 
 
 ;;;###autoload
@@ -210,16 +311,22 @@ For `project-find-functions', after the other members."
 Remap `project-switch-project' and `project-kill-buffers' to
 `tab-bar-project-switch-project' and `tab-bar-project-kill-buffers'.
 Select the tab of a project chosen at the `project-prompter' prompt.
-Give a buffer that belongs to no project its tab's project."
+Give a buffer that belongs to no project its tab's project.  Ungroup
+the tab left alone in its group by a close, unless
+`tab-bar-project-group-single-tabs' is non-nil."
   :global t
   :group 'tab-bar-project
   (if tab-bar-project-mode
       (progn
         (add-function :filter-return project-prompter
                       #'tab-bar-project--select-prompted)
-        (add-hook 'project-find-functions #'tab-bar-project-try-tab 90))
+        (add-hook 'project-find-functions #'tab-bar-project-try-tab 90)
+        (add-hook 'tab-bar-tab-pre-close-functions
+                  #'tab-bar-project--ungroup-after-close))
     (remove-function project-prompter #'tab-bar-project--select-prompted)
-    (remove-hook 'project-find-functions #'tab-bar-project-try-tab)))
+    (remove-hook 'project-find-functions #'tab-bar-project-try-tab)
+    (remove-hook 'tab-bar-tab-pre-close-functions
+                 #'tab-bar-project--ungroup-after-close)))
 
 (provide 'tab-bar-project)
 ;;; tab-bar-project.el ends here
