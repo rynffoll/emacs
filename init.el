@@ -240,10 +240,6 @@ For mode hooks of buffers that do not show point."
     "jl"  'avy-goto-line
     "jL"  'avy-goto-end-of-line
 
-    "l"   '(:ignore t :wk "llm")
-    "lg"  'gptel
-    "lc"  'claude-code-ide-menu
-
     "o"   '(:ignore t :wk "open")
     "oc"  'customize-group
     "ol"  'link-hint-open-link
