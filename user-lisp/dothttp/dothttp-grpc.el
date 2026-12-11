@@ -109,10 +109,11 @@ Return (ARGS HOST-PORT SERVICE-METHOD)."
                  :name "dothttp-grpcui"
                  :command (cons dothttp-grpcui-executable args)
                  :filter
-                 (lambda (_proc chunk)
+                 (lambda (proc chunk)
                    (setq output-acc (concat output-acc chunk))
-                   (when (string-match "http://[^ \n]+" output-acc)
-                     (browse-url (match-string 0 output-acc))))
+                   (when (string-match "\\(https?://[^ \n]+\\)[ \n]" output-acc)
+                     (set-process-filter proc #'ignore)
+                     (browse-url (match-string 1 output-acc))))
                  :sentinel
                  (lambda (proc _event)
                    (when (eq (process-status proc) 'exit)

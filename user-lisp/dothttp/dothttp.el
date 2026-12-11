@@ -3,7 +3,7 @@
 ;; Copyright (C) 2026  Ruslan Kamashev
 ;; Author: Ruslan Kamashev
 ;; Version: 0.1
-;; Package-Requires: ((emacs "30.1"))
+;; Package-Requires: ((emacs "31.1"))
 ;; Keywords: comm, tools
 ;; URL: https://github.com/rynffoll/emacs
 
@@ -31,11 +31,10 @@
 (require 'cl-lib)
 (require 'json)
 (require 'project)
+(require 'json-ts-mode)
 
 (declare-function dothttp-jq-process "dothttp-jq")
-
-(defvar json-ts-mode--font-lock-settings)
-(defvar json-ts--indent-rules)
+(defvar dothttp-jq-executable)
 
 
 ;;; Customization
@@ -137,9 +136,6 @@ Extensions add methods via `add-to-list' then call `dothttp-rebuild-font-lock'."
   "Compute font-lock keywords from current `dothttp-methods'."
   `(;; Separator: ### lines
     ("^###.*$" (0 'dothttp-separator-face t))
-    ;; Tags: @name, @proto, etc.
-    (,(concat "^#\\s-*\\(" (regexp-opt dothttp-tags) "\\)")
-     (1 'dothttp-tag-face t))
     ;; Request line: METHOD URL
     (,(concat "^" (regexp-opt dothttp-methods t) "\\s-+\\(.+\\)$")
      (1 'dothttp-method-face)
@@ -152,8 +148,12 @@ Extensions add methods via `add-to-list' then call `dothttp-rebuild-font-lock'."
     ("{{\\([^}]+\\)}}" (0 'dothttp-variable-face t))
     ;; Dynamic variables {{$...}} (overrides general variables above)
     ("{{\\(\\$[^}]+\\)}}" (0 'dothttp-dynamic-variable-face t))
-    ;; Comment lines: # ... (but not ### separators)
-    ("^\\(#\\(?:[ \t]\\|$\\).*\\)" (0 'dothttp-comment-face t))
+    ;; Comment lines.  Tree-sitter fontification removes the syntactic
+    ;; comment faces.
+    ("^#\\(?:[ \t@]\\|$\\).*" (0 'dothttp-comment-face t))
+    ;; Tags: @name, @proto, etc.
+    (,(concat "^#\\s-*\\(" (regexp-opt dothttp-tags) "\\)")
+     (1 'dothttp-tag-face t))
     ;; Inline comments in headers
     ("^[A-Za-z][A-Za-z0-9-]*:[ \t]*.*?\\([ \t]+#.*\\)$"
      (1 'dothttp-comment-face t))
@@ -399,24 +399,22 @@ BEG, END, and LOUDLY are passed to both fontifiers."
 
 (defun dothttp--setup-treesit ()
   "Set up tree-sitter JSON injection for body regions."
-  (when (and (fboundp 'treesit-ready-p) (treesit-ready-p 'json t))
-    (require 'json-ts-mode)
-    (setq-local treesit-primary-parser (treesit-parser-create 'json))
-    (treesit-parser-add-notifier treesit-primary-parser
-                                 #'dothttp--refontify-changed)
-    (setq-local treesit-range-settings
-                (treesit-range-rules #'dothttp--body-ranges))
-    (setq-local treesit-font-lock-settings
-                json-ts-mode--font-lock-settings)
-    (setq-local treesit-font-lock-feature-list
-                '((constant number pair string)
-                  (escape-sequence)
-                  (bracket delimiter error)))
-    (setq-local font-lock-fontify-syntactically-function
-                #'dothttp--fontify-syntactically)
-    (setq-local treesit-simple-indent-rules json-ts--indent-rules)
-    (setq-local indent-line-function #'dothttp--indent-line)
-    (treesit-font-lock-recompute-features)))
+  (setq-local treesit-primary-parser (treesit-parser-create 'json))
+  (treesit-parser-add-notifier treesit-primary-parser
+                               #'dothttp--refontify-changed)
+  (setq-local treesit-range-settings
+              (treesit-range-rules #'dothttp--body-ranges))
+  (setq-local treesit-font-lock-settings
+              json-ts-mode--font-lock-settings)
+  (setq-local treesit-font-lock-feature-list
+              '((constant number pair string)
+                (escape-sequence)
+                (bracket delimiter error)))
+  (setq-local font-lock-fontify-syntactically-function
+              #'dothttp--fontify-syntactically)
+  (setq-local treesit-simple-indent-rules json-ts--indent-rules)
+  (setq-local indent-line-function #'dothttp--indent-line)
+  (treesit-font-lock-recompute-features))
 
 
 ;;; Environment & Variables
@@ -488,22 +486,24 @@ BEG, END, and LOUDLY are passed to both fontifiers."
           (dothttp--random-string 8 "abcdefghijklmnopqrstuvwxyz")
           (dothttp--random-string 5 "abcdefghijklmnopqrstuvwxyz")))
 
-(defun dothttp--gen-random-integer (args)
-  "Generate random integer in [from, to) from ARGS."
-  (let ((from (string-to-number (nth 0 args)))
-        (to (string-to-number (nth 1 args))))
+(defun dothttp--gen-random-integer (from to)
+  "Generate random integer in [FROM, TO).
+FROM and TO are strings."
+  (let ((from (string-to-number from))
+        (to (string-to-number to)))
     (number-to-string (+ from (random (- to from))))))
 
-(defun dothttp--gen-random-float (args)
-  "Generate random float in [from, to) from ARGS."
-  (let ((from (string-to-number (nth 0 args)))
-        (to (string-to-number (nth 1 args))))
+(defun dothttp--gen-random-float (from to)
+  "Generate random float in [FROM, TO).
+FROM and TO are strings."
+  (let ((from (string-to-number from))
+        (to (string-to-number to)))
     (number-to-string (+ from (* (- to from) (/ (float (random 1000000)) 1000000))))))
 
 (defun dothttp--make-random-string-generator (chars)
   "Return a generator function for random strings from CHARS."
-  (lambda (args)
-    (dothttp--random-string (string-to-number (car args)) chars)))
+  (lambda (length)
+    (dothttp--random-string (string-to-number length) chars)))
 
 (defconst dothttp--dynamic-variable-alist
   `(("$uuid"                . dothttp--gen-uuid)
@@ -521,8 +521,7 @@ BEG, END, and LOUDLY are passed to both fontifiers."
     ("$random.hexadecimal"  . ,(dothttp--make-random-string-generator
                                 "0123456789abcdef")))
   "Alist mapping dynamic variable names to generator functions.
-Simple variables use nullary functions.
-Parameterized variables use functions taking a list of string args.")
+Each function takes the string arguments of the variable.")
 
 (defconst dothttp-dynamic-variables
   (mapcar #'car dothttp--dynamic-variable-alist)
@@ -530,24 +529,28 @@ Parameterized variables use functions taking a list of string args.")
 
 (defun dothttp--dynamic-variable (name)
   "Return value for dynamic variable NAME, or nil."
-  (if (string-match "\\`\\(\\$[^(]+\\)(\\(.*\\))\\'" name)
-      (when-let* ((fn (alist-get (match-string 1 name)
-                                 dothttp--dynamic-variable-alist
-                                 nil nil #'string=)))
-        (funcall fn (split-string (match-string 2 name) "," t "\\s-*")))
-    (when-let* ((fn (alist-get name dothttp--dynamic-variable-alist
-                               nil nil #'string=)))
-      (funcall fn))))
+  (when-let* (((string-match "\\`\\(\\$[^(]+\\)\\(?:(\\(.*\\))\\)?\\'" name))
+              (fn (alist-get (match-string 1 name)
+                             dothttp--dynamic-variable-alist
+                             nil nil #'string=)))
+    (condition-case nil
+        (apply fn (and (match-beginning 2)
+                       (split-string (match-string 2 name) "," t "\\s-*")))
+      ((wrong-number-of-arguments args-out-of-range)
+       (user-error "Invalid arguments: %s" name)))))
 
 (defun dothttp--resolve-variable (name env-data)
   "Resolve variable NAME using ENV-DATA.
 Priority: global > env > dynamic."
-  (or (gethash name dothttp--global-variables)
-      (when-let* ((env dothttp--current-environment)
-                  (env-vars (gethash env env-data)))
-        (gethash name env-vars))
-      (dothttp--dynamic-variable name)
-      (user-error "Undefined variable: %s" name)))
+  (let ((value (or (gethash name dothttp--global-variables)
+                   (when-let* ((env dothttp--current-environment)
+                               (env-vars (gethash env env-data)))
+                     (gethash name env-vars))
+                   (dothttp--dynamic-variable name)
+                   (user-error "Undefined variable: %s" name))))
+    (if (stringp value)
+        value
+      (decode-coding-string (json-serialize value) 'utf-8))))
 
 (defun dothttp--interpolate (str env-data)
   "Replace {{variable}} references in STR using ENV-DATA."
@@ -661,7 +664,8 @@ CONTENT-TYPE, ACTION, RAW-P, EXIT-CODE control selection."
 
 (defun dothttp--format-header-line (status elapsed body exit-code)
   "Format header-line from STATUS, ELAPSED time, BODY, and EXIT-CODE."
-  (let* ((status-code (when (and status (string-match "\\([0-9]+\\)" status))
+  (let* ((status-code (when (and status
+                                 (string-match "\\`HTTP/[0-9.]+ \\([0-9]+\\)" status))
                         (string-to-number (match-string 1 status))))
          (status-face (cond
                        ((not (zerop exit-code)) 'error)
@@ -675,12 +679,16 @@ CONTENT-TYPE, ACTION, RAW-P, EXIT-CODE control selection."
                   (round (* elapsed 1000))
                   (if body (string-bytes body) 0)))))
 
+(defvar-keymap dothttp-response-mode-map
+  "q" #'quit-window)
+
+(define-minor-mode dothttp-response-mode
+  "Minor mode for the dothttp response buffer.")
+
 (defun dothttp--display-response (req output elapsed exit-code)
   "Display response OUTPUT for resolved REQ in the response buffer."
   (let* ((method (plist-get req :method))
          (url (plist-get req :url))
-         (jq-expr (plist-get req :jq-expr))
-         (jq-set (plist-get req :jq-set))
          (backend (alist-get method dothttp-backend-alist nil nil #'string=))
          (raw-p (and backend (plist-get backend :raw-response)))
          (status (unless raw-p (dothttp--extract-status-line output)))
@@ -690,16 +698,17 @@ CONTENT-TYPE, ACTION, RAW-P, EXIT-CODE control selection."
          (content-type (unless raw-p (dothttp--extract-content-type headers)))
          (action (alist-get 'action (plist-get req :meta)))
          (mode (dothttp--response-mode content-type action raw-p exit-code))
-         (buf (get-buffer-create (plist-get req :response-buffer))))
-    ;; jq processing
-    (when (and body (or jq-expr jq-set))
-      (require 'dothttp-jq)
-      (setq body (dothttp-jq-process req body)))
+         (buf (get-buffer-create (plist-get req :response-buffer)))
+         (jq-output (when (and body (zerop exit-code)
+                               (or (plist-get req :jq-expr)
+                                   (plist-get req :jq-set)))
+                      (require 'dothttp-jq)
+                      (dothttp-jq-process req body))))
     (with-current-buffer buf
       (let ((inhibit-read-only t))
         (erase-buffer)
         (funcall mode)
-        (local-set-key (kbd "q") #'quit-window)
+        (dothttp-response-mode)
         (when (fboundp 'evil-local-set-key)
           (evil-local-set-key 'normal "q" #'quit-window))
         ;; Request line
@@ -736,6 +745,15 @@ CONTENT-TYPE, ACTION, RAW-P, EXIT-CODE control selection."
         (unless (eq (char-before (point-max)) ?\n)
           (goto-char (point-max))
           (insert "\n"))
+        (goto-char (point-max))
+        (pcase-dolist (`(,comment . ,result) jq-output)
+          (insert "\n")
+          (let ((start (point)))
+            (insert comment "\n")
+            (when comment-start
+              (comment-region start (point))))
+          (when result
+            (insert result "\n")))
         (goto-char (point-min))
         (setq-local header-line-format
                     (dothttp--format-header-line status elapsed body exit-code))
@@ -759,35 +777,41 @@ CONTENT-TYPE, ACTION, RAW-P, EXIT-CODE control selection."
                    (funcall (plist-get backend :build-args) req)
                  (dothttp--build-curl-args req)))
          (source-buf (current-buffer))
-         (start-time (current-time))
-         (output-buf (generate-new-buffer " *dothttp-output*")))
+         (start-time (current-time)))
     (unless (executable-find executable)
       (user-error "Executable not found: %s" executable))
+    (when (or (plist-get req :jq-expr) (plist-get req :jq-set))
+      (require 'dothttp-jq)
+      (unless (executable-find dothttp-jq-executable)
+        (user-error "Executable not found: %s" dothttp-jq-executable)))
     (message "dothttp: sending %s %s..." method url)
-    (setq dothttp--current-process
-          (make-process
-           :name (format "dothttp: %s %s" method (or name url))
-           :buffer output-buf
-           :command (cons executable args)
-           :sentinel
-           (lambda (proc _event)
-             (when (memq (process-status proc) '(exit signal))
-               (when (buffer-live-p source-buf)
-                 (with-current-buffer source-buf
-                   (setq dothttp--current-process nil)))
-               (let* ((elapsed (float-time (time-subtract (current-time) start-time)))
-                      (output (replace-regexp-in-string
-                               "\r\\|\e\\[[0-9;]*m"
-                               ""
-                               (with-current-buffer output-buf (buffer-string))))
-                      (exit-code (process-exit-status proc)))
-                 (kill-buffer output-buf)
-                 (dothttp--display-response req output elapsed exit-code)
-                 (if (zerop exit-code)
-                     (message "dothttp: %s — done (%.2fs)"
-                              (or name "Request") elapsed)
-                   (message "dothttp: %s — failed (exit %d, %.2fs)"
-                            (or name "Request") exit-code elapsed)))))))))
+    (let ((output-buf (generate-new-buffer " *dothttp-output*")))
+      (setq dothttp--current-process
+            (make-process
+             :name (format "dothttp: %s %s" method (or name url))
+             :buffer output-buf
+             :command (cons executable args)
+             :sentinel
+             (lambda (proc _event)
+               (when (memq (process-status proc) '(exit signal))
+                 (when (buffer-live-p source-buf)
+                   (with-current-buffer source-buf
+                     (setq dothttp--current-process nil)))
+                 (if (process-get proc 'dothttp-cancelled)
+                     (kill-buffer output-buf)
+                   (let* ((elapsed (float-time (time-subtract (current-time) start-time)))
+                          (output (replace-regexp-in-string
+                                   "\r\\|\e\\[[0-9;]*m"
+                                   ""
+                                   (with-current-buffer output-buf (buffer-string))))
+                          (exit-code (process-exit-status proc)))
+                     (kill-buffer output-buf)
+                     (dothttp--display-response req output elapsed exit-code)
+                     (if (zerop exit-code)
+                         (message "dothttp: %s — done (%.2fs)"
+                                  (or name "Request") elapsed)
+                       (message "dothttp: %s — failed (exit %d, %.2fs)"
+                                (or name "Request") exit-code elapsed)))))))))))
 
 
 ;;; Interactive Commands
@@ -798,7 +822,7 @@ CONTENT-TYPE, ACTION, RAW-P, EXIT-CODE control selection."
   (interactive "P")
   (when (and dothttp--current-process (process-live-p dothttp--current-process))
     (unless (y-or-n-p (format "Request `%s' is running.  Cancel it?"
-                             (process-name dothttp--current-process)))
+                              (process-name dothttp--current-process)))
       (user-error "Aborted"))
     (dothttp-kill-request))
   (let ((req (dothttp--resolve-request (dothttp--parse-request-at-point))))
@@ -811,6 +835,7 @@ CONTENT-TYPE, ACTION, RAW-P, EXIT-CODE control selection."
   (interactive)
   (if (and dothttp--current-process (process-live-p dothttp--current-process))
       (progn
+        (process-put dothttp--current-process 'dothttp-cancelled t)
         (delete-process dothttp--current-process)
         (setq dothttp--current-process nil)
         (message "dothttp: request cancelled"))

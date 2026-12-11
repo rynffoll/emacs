@@ -23,31 +23,53 @@
 
 ;;; Processing
 
-(defun dothttp-jq--run (body expr)
-  "Run jq EXPR on BODY string.  Return result string."
-  (unless (executable-find dothttp-jq-executable)
-    (user-error "Executable not found: %s" dothttp-jq-executable))
-  (with-temp-buffer
-    (insert body)
-    (let ((exit-code (call-process-region (point-min) (point-max)
-                                          dothttp-jq-executable
-                                          t t nil expr)))
-      (if (zerop exit-code)
-          (string-trim (buffer-string))
-        (format "jq error (exit %d): %s" exit-code (string-trim (buffer-string)))))))
+(defun dothttp-jq--run (body expr &rest flags)
+  "Run jq EXPR on BODY with FLAGS.
+Return (t . OUTPUT) on success, or (nil . ERROR-MESSAGE)."
+  (let ((stderr (make-temp-file "dothttp-jq")))
+    (unwind-protect
+        (with-temp-buffer
+          (insert body)
+          (let ((status (apply #'call-process-region (point-min) (point-max)
+                               dothttp-jq-executable t (list t stderr) nil
+                               `(,@flags ,expr))))
+            (if (eql status 0)
+                (cons t (string-remove-suffix "\n" (buffer-string)))
+              (erase-buffer)
+              (insert-file-contents stderr)
+              (cons nil (format "jq error (%s): %s"
+                                status (string-trim (buffer-string)))))))
+      (delete-file stderr))))
 
 (defun dothttp-jq-process (req body)
-  "Process jq directives from REQ on response BODY.
-Returns possibly modified BODY string.  Updates global variables for jq-set."
-  (let ((jq-expr (plist-get req :jq-expr))
-        (jq-set (plist-get req :jq-set)))
-    (if (and body (or jq-expr jq-set))
-        (let* ((expr (or jq-expr (cdr jq-set)))
-               (result (dothttp-jq--run body expr)))
-          (when jq-set
-            (puthash (car jq-set) (string-trim result) dothttp--global-variables))
-          (concat body "\n\n// jq: " expr "\n" result))
-      body)))
+  "Apply the jq directives of REQ to response BODY.
+Store the `jq-set' result as a global variable.  Return a list
+of (COMMENT . RESULT), one for each directive.  RESULT is nil when
+there is nothing to show outside the comment."
+  (let ((expr (plist-get req :jq-expr))
+        (jq-set (plist-get req :jq-set))
+        results)
+    (when expr
+      (pcase-let ((`(,ok . ,output) (dothttp-jq--run body expr))
+                  (label (format "jq %s" expr)))
+        (push (if ok
+                  (cons label output)
+                (list (concat label "\n" output)))
+              results)))
+    (when jq-set
+      (pcase-let* ((`(,var . ,set-expr) jq-set)
+                   (`(,ok . ,output) (dothttp-jq--run body set-expr "-r" "-c")))
+        (push (list
+               (format "jq-set %s %s\n%s" var set-expr
+                       (cond
+                        ((not ok) output)
+                        ((member output '("" "null"))
+                         (format "no value, %s not changed" var))
+                        ((string-search "\n" output)
+                         (format "multiple lines, %s not changed" var))
+                        (t (puthash var output dothttp--global-variables)))))
+              results)))
+    (nreverse results)))
 
 (provide 'dothttp-jq)
 ;;; dothttp-jq.el ends here
