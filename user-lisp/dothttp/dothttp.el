@@ -51,6 +51,11 @@
   "Default request timeout in seconds."
   :type 'integer)
 
+(defcustom dothttp-large-response-threshold (* 2 1024 1024)
+  "Maximum size in characters of a response body to format.
+Larger bodies are shown in `fundamental-mode'."
+  :type 'natnum)
+
 (defcustom dothttp-response-display-alist
   '((display-buffer-in-side-window)
     (window-height . 0.4))
@@ -616,22 +621,16 @@ Priority: global > env > dynamic."
   "Return the per-project response buffer name."
   (project-prefixed-buffer-name "dothttp-response"))
 
-(defun dothttp--extract-status-line (output)
-  "Extract the last HTTP status line from OUTPUT."
-  (let ((status nil)
-        (pos 0))
-    (while (string-match "\\(?:\\`\\|\n\\)\\(HTTP/[0-9.]+ [0-9]+[^\n]*\\)" output pos)
-      (setq status (string-trim (match-string 1 output)))
-      (setq pos (match-end 0)))
-    status))
+(defun dothttp--last-header-block (headers)
+  "Return the header block of the last response in HEADERS."
+  (let ((pos (cl-search "\n\n" headers :from-end t)))
+    (if pos (substring headers (+ pos 2)) headers)))
 
-(defun dothttp--extract-content-type (headers)
-  "Return the Content-Type of the last response in HEADERS, or nil."
-  (when headers
-    (let ((case-fold-search t)
-          (block (car (last (split-string headers "\r?\n\r?\n")))))
-      (when (string-match "^content-type:\\s-*\\([^\n;]+\\)" block)
-        (string-trim (downcase (match-string 1 block)))))))
+(defun dothttp--extract-content-type (block)
+  "Return the Content-Type in header BLOCK, or nil."
+  (let ((case-fold-search t))
+    (when (string-match "^content-type:\\s-*\\([^\n;]+\\)" block)
+      (string-trim (downcase (match-string 1 block))))))
 
 (defun dothttp--split-response (output)
   "Split HTTP response OUTPUT into (HEADERS . BODY).
@@ -691,13 +690,17 @@ CONTENT-TYPE, ACTION, RAW-P, EXIT-CODE control selection."
          (url (plist-get req :url))
          (backend (alist-get method dothttp-backend-alist nil nil #'string=))
          (raw-p (and backend (plist-get backend :raw-response)))
-         (status (unless raw-p (dothttp--extract-status-line output)))
          (split (if raw-p (cons nil output) (dothttp--split-response output)))
-         (headers (car split))
+         (headers (and (car split) (string-replace "\r" "" (car split))))
          (body (cdr split))
-         (content-type (unless raw-p (dothttp--extract-content-type headers)))
+         (block (and headers (dothttp--last-header-block headers)))
+         (status (and block (string-match "\\`HTTP/.*" block)
+                      (match-string 0 block)))
+         (content-type (and block (dothttp--extract-content-type block)))
          (action (alist-get 'action (plist-get req :meta)))
-         (mode (dothttp--response-mode content-type action raw-p exit-code))
+         (mode (if (> (length body) dothttp-large-response-threshold)
+                   #'fundamental-mode
+                 (dothttp--response-mode content-type action raw-p exit-code)))
          (buf (get-buffer-create (plist-get req :response-buffer)))
          (jq-output (when (and body (zerop exit-code)
                                (or (plist-get req :jq-expr)
@@ -707,8 +710,10 @@ CONTENT-TYPE, ACTION, RAW-P, EXIT-CODE control selection."
     (with-current-buffer buf
       (let ((inhibit-read-only t))
         (erase-buffer)
-        (funcall mode)
-        (dothttp-response-mode)
+        ;; Mode hooks can be slow: do not run them again.
+        (unless (and (eq major-mode mode) dothttp-response-mode)
+          (funcall mode)
+          (dothttp-response-mode))
         (when (fboundp 'evil-local-set-key)
           (evil-local-set-key 'normal "q" #'quit-window))
         ;; Request line
@@ -739,9 +744,11 @@ CONTENT-TYPE, ACTION, RAW-P, EXIT-CODE control selection."
             (insert body)
             (when (and (string-match-p "\\`\\s-*[{[]" body)
                        (eq mode #'json-ts-mode))
-              (condition-case nil
-                  (json-pretty-print body-start (point-max))
-                (error nil)))))
+              ;; The text is new: skip the diff in `replace-region-contents'.
+              (let ((json-pretty-print-max-secs 0))
+                (condition-case nil
+                    (json-pretty-print body-start (point-max))
+                  (error nil))))))
         (unless (eq (char-before (point-max)) ?\n)
           (goto-char (point-max))
           (insert "\n"))
@@ -791,6 +798,7 @@ CONTENT-TYPE, ACTION, RAW-P, EXIT-CODE control selection."
              :name (format "dothttp: %s %s" method (or name url))
              :buffer output-buf
              :command (cons executable args)
+             :connection-type 'pipe
              :sentinel
              (lambda (proc _event)
                (when (memq (process-status proc) '(exit signal))
@@ -800,10 +808,8 @@ CONTENT-TYPE, ACTION, RAW-P, EXIT-CODE control selection."
                  (if (process-get proc 'dothttp-cancelled)
                      (kill-buffer output-buf)
                    (let* ((elapsed (float-time (time-subtract (current-time) start-time)))
-                          (output (replace-regexp-in-string
-                                   "\r\\|\e\\[[0-9;]*m"
-                                   ""
-                                   (with-current-buffer output-buf (buffer-string))))
+                          (output (with-current-buffer output-buf
+                                    (buffer-string)))
                           (exit-code (process-exit-status proc)))
                      (kill-buffer output-buf)
                      (dothttp--display-response req output elapsed exit-code)
