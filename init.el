@@ -127,7 +127,8 @@
 For mode hooks of buffers that do not show point."
     (setq-local evil-normal-state-cursor '(nil)
                 evil-motion-state-cursor '(nil)
-                evil-emacs-state-cursor  '(nil)))
+                evil-emacs-state-cursor  '(nil)
+                evil-collection-ultra-scroll-hide-cursor-states nil))
   :init
   (setq evil-want-keybinding nil)
   (setq evil-motion-state-cursor 'box)  ;; █
