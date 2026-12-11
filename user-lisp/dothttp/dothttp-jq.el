@@ -10,13 +10,13 @@
 
 ;;; Code:
 
-(require 'dothttp nil t)
+(require 'dothttp)
 
 
 ;;; Customization
 
 (defcustom dothttp-jq-executable "jq"
-  "Path to jq executable."
+  "Name of the jq program."
   :group 'dothttp
   :type 'string)
 

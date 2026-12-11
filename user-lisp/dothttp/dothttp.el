@@ -57,10 +57,9 @@ Larger bodies are shown in `fundamental-mode'."
   :type 'natnum)
 
 (defcustom dothttp-response-display-alist
-  '((display-buffer-in-side-window)
-    (window-height . 0.4))
-  "Display action for the response buffer."
-  :type 'sexp)
+  '((side . bottom) (window-height . 0.4))
+  "Display parameters for `display-buffer-in-side-window'."
+  :type 'alist)
 
 
 ;;; Variables
@@ -79,49 +78,47 @@ Larger bodies are shown in `fundamental-mode'."
 Each plist: (:executable SYMBOL :build-args FUNCTION :raw-response BOOL).
 Methods not listed use curl.")
 
-(defvar dothttp-kill-buffer-hook nil
-  "Hook run when a dothttp buffer is killed.")
 
 
 ;;; Faces
 
-(defface dothttp-method-face
+(defface dothttp-method
   '((t :inherit font-lock-keyword-face))
   "Face for HTTP methods.")
 
-(defface dothttp-variable-face
+(defface dothttp-variable
   '((t :inherit font-lock-constant-face))
   "Face for {{variable}} references.")
 
-(defface dothttp-dynamic-variable-face
+(defface dothttp-dynamic-variable
   '((t :inherit font-lock-function-name-face))
   "Face for {{$dynamicVariable}} references.")
 
-(defface dothttp-separator-face
+(defface dothttp-separator
   '((t :inherit font-lock-comment-delimiter-face))
   "Face for ### request separators.")
 
-(defface dothttp-tag-face
+(defface dothttp-tag
   '((t :inherit font-lock-builtin-face))
   "Face for @name, @proto and other tag directives.")
 
-(defface dothttp-url-face
+(defface dothttp-url
   '((t :inherit font-lock-string-face))
   "Face for request URLs.")
 
-(defface dothttp-header-name-face
+(defface dothttp-header-name
   '((t :inherit font-lock-variable-name-face))
   "Face for header names.")
 
-(defface dothttp-header-value-face
+(defface dothttp-header-value
   '((t :inherit font-lock-string-face))
   "Face for header values.")
 
-(defface dothttp-comment-face
+(defface dothttp-comment
   '((t :inherit font-lock-comment-face))
   "Face for comments.")
 
-(defface dothttp-handler-face
+(defface dothttp-handler
   '((t :inherit font-lock-doc-face))
   "Face for jq handler lines.")
 
@@ -138,32 +135,25 @@ Extensions add methods via `add-to-list' then call `dothttp-rebuild-font-lock'."
   "Supported tags in comment directives.")
 
 (defun dothttp--build-font-lock-keywords ()
-  "Compute font-lock keywords from current `dothttp-methods'."
-  `(;; Separator: ### lines
-    ("^###.*$" (0 'dothttp-separator-face t))
-    ;; Request line: METHOD URL
+  "Return the font-lock keywords for the current `dothttp-methods'."
+  `(("^###.*$" (0 'dothttp-separator t))
     (,(concat "^" (regexp-opt dothttp-methods t) "\\s-+\\(.+\\)$")
-     (1 'dothttp-method-face)
-     (2 'dothttp-url-face))
-    ;; Headers: Name: Value
+     (1 'dothttp-method)
+     (2 'dothttp-url))
     ("^\\([A-Za-z][A-Za-z0-9-]*\\):\\s-*\\(.*\\)$"
-     (1 'dothttp-header-name-face)
-     (2 'dothttp-header-value-face))
-    ;; Variables {{var}}
-    ("{{\\([^}]+\\)}}" (0 'dothttp-variable-face t))
-    ;; Dynamic variables {{$...}} (overrides general variables above)
-    ("{{\\(\\$[^}]+\\)}}" (0 'dothttp-dynamic-variable-face t))
+     (1 'dothttp-header-name)
+     (2 'dothttp-header-value))
+    ("{{\\([^}]+\\)}}" (0 'dothttp-variable t))
+    ("{{\\(\\$[^}]+\\)}}" (0 'dothttp-dynamic-variable t))
     ;; Comment lines.  Tree-sitter fontification removes the syntactic
     ;; comment faces.
-    ("^#\\(?:[ \t@]\\|$\\).*" (0 'dothttp-comment-face t))
-    ;; Tags: @name, @proto, etc.
+    ("^#\\(?:[ \t@]\\|$\\).*" (0 'dothttp-comment t))
     (,(concat "^#\\s-*\\(" (regexp-opt dothttp-tags) "\\)")
-     (1 'dothttp-tag-face t))
-    ;; Inline comments in headers
+     (1 'dothttp-tag t))
+    ;; Inline comments in headers.
     ("^[A-Za-z][A-Za-z0-9-]*:[ \t]*.*?\\([ \t]+#.*\\)$"
-     (1 'dothttp-comment-face t))
-    ;; jq handler lines
-    ("^>\\s-+jq\\(?:-set\\)?\\s-+.*$" . 'dothttp-handler-face)))
+     (1 'dothttp-comment t))
+    ("^>\\s-+jq\\(?:-set\\)?\\s-+.*$" . 'dothttp-handler)))
 
 (defvar dothttp-font-lock-keywords (dothttp--build-font-lock-keywords)
   "Font lock keywords for `dothttp-mode'.")
@@ -188,7 +178,7 @@ Extensions add methods via `add-to-list' then call `dothttp-rebuild-font-lock'."
 
 ;;; Imenu
 
-(defvar dothttp-imenu-expressions
+(defvar dothttp-imenu-generic-expression
   '(("Request" "^###\\s-*\\(.+\\)$" 1)
     ("Named" "^#\\s-*@name\\s-+\\(.+\\)$" 1))
   "Imenu expressions for `dothttp-mode'.")
@@ -196,16 +186,14 @@ Extensions add methods via `add-to-list' then call `dothttp-rebuild-font-lock'."
 
 ;;; Major Mode
 
-(defvar dothttp-mode-map
-  (let ((map (make-sparse-keymap)))
-    (define-key map (kbd "C-c C-c") #'dothttp-send-request)
-    (define-key map (kbd "C-c C-k") #'dothttp-kill-request)
-    (define-key map (kbd "C-c C-e") #'dothttp-select-environment)
-    (define-key map (kbd "C-c C-r") #'dothttp-show-response)
-    (define-key map (kbd "C-c C-n") #'dothttp-next-request)
-    (define-key map (kbd "C-c C-p") #'dothttp-prev-request)
-    map)
-  "Keymap for `dothttp-mode'.")
+(defvar-keymap dothttp-mode-map
+  :doc "Keymap for `dothttp-mode'."
+  "C-c C-c" #'dothttp-send-request
+  "C-c C-k" #'dothttp-kill-request
+  "C-c C-e" #'dothttp-select-environment
+  "C-c C-r" #'dothttp-show-response
+  "C-c C-n" #'dothttp-next-request
+  "C-c C-p" #'dothttp-previous-request)
 
 (defvar dothttp-mode-syntax-table
   (let ((st (make-syntax-table prog-mode-syntax-table)))
@@ -225,15 +213,12 @@ Skips `###' separators and stray `#' inside request bodies."
 ;;;###autoload
 (define-derived-mode dothttp-mode prog-mode "HTTP"
   "Major mode for editing JetBrains-style .http files."
-  :syntax-table dothttp-mode-syntax-table
   (setq-local mode-name '("HTTP" (:eval (when dothttp--current-environment
                                           (format "[%s]" dothttp--current-environment)))))
   (setq-local font-lock-defaults '(dothttp-font-lock-keywords))
   (setq-local comment-start "# ")
-  (setq-local comment-end "")
-  (setq-local imenu-generic-expression dothttp-imenu-expressions)
+  (setq-local imenu-generic-expression dothttp-imenu-generic-expression)
   (setq-local syntax-propertize-function #'dothttp--syntax-propertize)
-  (add-hook 'kill-buffer-hook #'dothttp--kill-buffer-cleanup nil t)
   (dothttp--setup-treesit))
 
 ;;;###autoload
@@ -259,7 +244,7 @@ Return (:jq-set . (VAR . EXPR)), (:jq-expr . EXPR), or nil."
     (cons :jq-expr (string-trim (match-string 1 line))))))
 
 (defun dothttp--parse-request-at-bounds (beg end)
-  "Parse request between BEG and END into a plist."
+  "Return the request between BEG and END as a plist, or nil."
   (let ((lines (split-string (buffer-substring-no-properties beg end) "\n"))
         (state :pre)
         name method url headers body-lines meta jq-expr jq-set)
@@ -339,7 +324,7 @@ Return (:jq-set . (VAR . EXPR)), (:jq-expr . EXPR), or nil."
         (cons beg end)))))
 
 (defun dothttp--parse-request-at-point ()
-  "Parse the HTTP request at point."
+  "Return the request at point as a plist."
   (let* ((bounds (dothttp--request-bounds-at-point))
          (req (dothttp--parse-request-at-bounds (car bounds) (cdr bounds))))
     (unless req
@@ -350,8 +335,8 @@ Return (:jq-set . (VAR . EXPR)), (:jq-expr . EXPR), or nil."
 ;;; Tree-sitter
 
 (defun dothttp--body-ranges (_beg _end)
-  "Find all JSON body ranges in buffer for the JSON parser.
-BEG and END are ignored; ranges cover the whole buffer."
+  "Set the ranges of the JSON parser to the request bodies.
+Ignore BEG and END: the ranges cover the whole buffer."
   (let ((ranges nil))
     (save-excursion
       (goto-char (point-min))
@@ -431,7 +416,7 @@ BEG, END, and LOUDLY are passed to both fontifiers."
       default-directory))
 
 (defun dothttp--load-env-files ()
-  "Load and merge http-client.env.json files."
+  "Return the merged environments of the http-client.env.json files."
   (let ((root (dothttp--project-root))
         (result (make-hash-table :test #'equal)))
     (dolist (dir (if (file-equal-p default-directory root)
@@ -440,11 +425,9 @@ BEG, END, and LOUDLY are passed to both fontifiers."
       (dolist (file '("http-client.env.json" "http-client.private.env.json"))
         (let ((path (expand-file-name file dir)))
           (when (file-exists-p path)
-            (let ((data (json-parse-string
-                         (with-temp-buffer
-                           (insert-file-contents path)
-                           (buffer-string))
-                         :object-type 'hash-table)))
+            (let ((data (with-temp-buffer
+                          (insert-file-contents path)
+                          (json-parse-buffer :object-type 'hash-table))))
               (maphash
                (lambda (env vars)
                  (let ((existing (gethash env result (make-hash-table :test #'equal))))
@@ -454,19 +437,19 @@ BEG, END, and LOUDLY are passed to both fontifiers."
     result))
 
 (defun dothttp--env-names ()
-  "Return list of available environment names."
+  "Return the names of the environments."
   (let ((envs (dothttp--load-env-files))
         names)
     (maphash (lambda (k _v) (push k names)) envs)
     (nreverse names)))
 
 (defun dothttp--random-string (length chars)
-  "Generate a random string of LENGTH from CHARS."
+  "Return a random string of LENGTH characters from CHARS."
   (let ((len (length chars)))
     (apply #'string (cl-loop repeat length collect (aref chars (random len))))))
 
 (defun dothttp--gen-uuid ()
-  "Generate a random UUID v4 string."
+  "Return a random UUID v4."
   (format "%04x%04x-%04x-%04x-%04x-%04x%04x%04x"
           (random 65536) (random 65536) (random 65536)
           (logior (ash 4 12) (random 4096))
@@ -474,32 +457,32 @@ BEG, END, and LOUDLY are passed to both fontifiers."
           (random 65536) (random 65536) (random 65536)))
 
 (defun dothttp--gen-timestamp ()
-  "Generate UNIX timestamp."
+  "Return the UNIX timestamp."
   (format-time-string "%s"))
 
 (defun dothttp--gen-iso-timestamp ()
-  "Generate ISO-8601 timestamp."
+  "Return the ISO 8601 timestamp."
   (format-time-string "%FT%T%z"))
 
 (defun dothttp--gen-random-int ()
-  "Generate random integer 0-999."
+  "Return a random integer in [0, 1000)."
   (number-to-string (random 1000)))
 
 (defun dothttp--gen-random-email ()
-  "Generate random email address."
+  "Return a random email address."
   (format "%s@%s.example.com"
           (dothttp--random-string 8 "abcdefghijklmnopqrstuvwxyz")
           (dothttp--random-string 5 "abcdefghijklmnopqrstuvwxyz")))
 
 (defun dothttp--gen-random-integer (from to)
-  "Generate random integer in [FROM, TO).
+  "Return a random integer in [FROM, TO).
 FROM and TO are strings."
   (let ((from (string-to-number from))
         (to (string-to-number to)))
     (number-to-string (+ from (random (- to from))))))
 
 (defun dothttp--gen-random-float (from to)
-  "Generate random float in [FROM, TO).
+  "Return a random float in [FROM, TO).
 FROM and TO are strings."
   (let ((from (string-to-number from))
         (to (string-to-number to)))
@@ -528,12 +511,8 @@ FROM and TO are strings."
   "Alist mapping dynamic variable names to generator functions.
 Each function takes the string arguments of the variable.")
 
-(defconst dothttp-dynamic-variables
-  (mapcar #'car dothttp--dynamic-variable-alist)
-  "Supported dynamic variables.")
-
 (defun dothttp--dynamic-variable (name)
-  "Return value for dynamic variable NAME, or nil."
+  "Return the value of dynamic variable NAME, or nil if unknown."
   (when-let* (((string-match "\\`\\(\\$[^(]+\\)\\(?:(\\(.*\\))\\)?\\'" name))
               (fn (alist-get (match-string 1 name)
                              dothttp--dynamic-variable-alist
@@ -545,8 +524,9 @@ Each function takes the string arguments of the variable.")
        (user-error "Invalid arguments: %s" name)))))
 
 (defun dothttp--resolve-variable (name env-data)
-  "Resolve variable NAME using ENV-DATA.
-Priority: global > env > dynamic."
+  "Return the value of variable NAME as a string.
+Look in the `jq-set' variables, the current environment in ENV-DATA,
+then the dynamic variables."
   (let ((value (or (gethash name dothttp--global-variables)
                    (when-let* ((env dothttp--current-environment)
                                (env-vars (gethash env env-data)))
@@ -560,17 +540,12 @@ Priority: global > env > dynamic."
 (defun dothttp--interpolate (str env-data)
   "Replace {{variable}} references in STR using ENV-DATA."
   (when str
-    (let ((parts '())
-          (pos 0))
-      (while (string-match "{{\\([^}]+\\)}}" str pos)
-        (let ((name (match-string 1 str))
-              (beg (match-beginning 0))
-              (end (match-end 0)))
-          (push (substring str pos beg) parts)
-          (push (dothttp--resolve-variable name env-data) parts)
-          (setq pos end)))
-      (push (substring str pos) parts)
-      (apply #'concat (nreverse parts)))))
+    (replace-regexp-in-string
+     "{{\\([^}]+\\)}}"
+     (lambda (match)
+       (save-match-data
+         (dothttp--resolve-variable (match-string 1 match) env-data)))
+     str t t)))
 
 (defun dothttp--resolve-request (req)
   "Return a copy of REQ with all {{variables}} interpolated."
@@ -587,32 +562,24 @@ Priority: global > env > dynamic."
 
 ;;; Curl Command Builder
 
+(defun dothttp--header-args (headers)
+  "Return the -H arguments of curl and grpcurl for HEADERS.
+HEADERS is an alist of (NAME . VALUE)."
+  (mapcan (lambda (header)
+            (list "-H" (format "%s: %s" (car header) (cdr header))))
+          headers))
+
 (defun dothttp--build-curl-args (req)
-  "Build curl argument list from resolved request REQ."
-  (let* ((method (plist-get req :method))
-         (url (plist-get req :url))
-         (headers (plist-get req :headers))
-         (body (plist-get req :body))
-         (meta (plist-get req :meta))
-         (no-redirect (alist-get 'no-redirect meta))
-         (args '()))
-    (push "-s" args)
-    (push "-i" args)
-    (push "-X" args)
-    (push method args)
-    (unless no-redirect
-      (push "-L" args))
-    (push "-m" args)
-    (push (number-to-string dothttp-timeout) args)
-    (dolist (header headers)
-      (push "-H" args)
-      (push (format "%s: %s" (car header) (cdr header)) args))
-    ;; Not -d: it reads a body that starts with @ as a file name.
-    (when body
-      (push "--data-raw" args)
-      (push body args))
-    (push url args)
-    (nreverse args)))
+  "Return the curl arguments for resolved request REQ."
+  (let ((body (plist-get req :body)))
+    `("-s" "-i" "-X" ,(plist-get req :method)
+      ,@(unless (alist-get 'no-redirect (plist-get req :meta)) '("-L"))
+      "-m" ,(number-to-string dothttp-timeout)
+      ,@(dothttp--header-args (plist-get req :headers))
+      ;; Not -d: it reads a body that starts with @ as a file name.
+      ,@(and body (list "--data-raw" body))
+      ,(plist-get req :url))))
+
 
 
 ;;; Response Processing
@@ -648,8 +615,8 @@ HEADERS has the header blocks of all responses, including redirects."
       (cons nil output))))
 
 (defun dothttp--response-mode (content-type action raw-p exit-code)
-  "Determine major mode for response.
-CONTENT-TYPE, ACTION, RAW-P, EXIT-CODE control selection."
+  "Return the major mode for a response.
+CONTENT-TYPE, ACTION, RAW-P and EXIT-CODE select it."
   (cond
    ((or (not (zerop exit-code))
         (member action '("describe" "list")))
@@ -662,7 +629,7 @@ CONTENT-TYPE, ACTION, RAW-P, EXIT-CODE control selection."
    (t #'fundamental-mode)))
 
 (defun dothttp--format-header-line (status elapsed body exit-code)
-  "Format header-line from STATUS, ELAPSED time, BODY, and EXIT-CODE."
+  "Return the header line for STATUS, ELAPSED time, BODY and EXIT-CODE."
   (let* ((status-code (when (and status
                                  (string-match "\\`HTTP/[0-9.]+ \\([0-9]+\\)" status))
                         (string-to-number (match-string 1 status))))
@@ -683,6 +650,18 @@ CONTENT-TYPE, ACTION, RAW-P, EXIT-CODE control selection."
 
 (define-minor-mode dothttp-response-mode
   "Minor mode for the dothttp response buffer.")
+
+(defun dothttp--display-response-buffer (buffer)
+  "Display BUFFER in a side window; return the window."
+  (display-buffer buffer `(display-buffer-in-side-window
+                           ,@dothttp-response-display-alist)))
+
+(defun dothttp--insert-commented (&rest strings)
+  "Insert STRINGS and comment them out, if the mode has comments."
+  (let ((start (point)))
+    (apply #'insert strings)
+    (when comment-start
+      (comment-region start (point)))))
 
 (defun dothttp--display-response (req output elapsed exit-code)
   "Display response OUTPUT for resolved REQ in the response buffer."
@@ -716,29 +695,18 @@ CONTENT-TYPE, ACTION, RAW-P, EXIT-CODE control selection."
           (dothttp-response-mode))
         (when (fboundp 'evil-local-set-key)
           (evil-local-set-key 'normal "q" #'quit-window))
-        ;; Request line
-        (let ((start (point)))
-          (insert (format "%s %s\n" method url))
-          (when comment-start
-            (comment-region start (point))))
-        ;; Full request details (C-u C-c C-c)
+        (dothttp--insert-commented method " " url "\n")
         (when (plist-get req :show-request)
-          (let ((start (point)))
-            (dolist (h (plist-get req :headers))
-              (insert (format "%s: %s\n" (car h) (cdr h))))
-            (when comment-start
-              (comment-region start (point))))
+          (apply #'dothttp--insert-commented
+                 (mapcar (pcase-lambda (`(,name . ,value))
+                           (format "%s: %s\n" name value))
+                         (plist-get req :headers)))
           (when (plist-get req :body)
             (insert "\n" (plist-get req :body) "\n")))
         (insert "\n")
-        ;; Response headers as comments
         (when headers
-          (let ((start (point)))
-            (insert headers "\n")
-            (when comment-start
-              (comment-region start (point)))
-            (insert "\n")))
-        ;; Body
+          (dothttp--insert-commented headers "\n")
+          (insert "\n"))
         (when body
           (let ((body-start (point)))
             (insert body)
@@ -746,26 +714,22 @@ CONTENT-TYPE, ACTION, RAW-P, EXIT-CODE control selection."
                        (eq mode #'json-ts-mode))
               ;; The text is new: skip the diff in `replace-region-contents'.
               (let ((json-pretty-print-max-secs 0))
-                (condition-case nil
-                    (json-pretty-print body-start (point-max))
-                  (error nil))))))
+                (ignore-errors
+                  (json-pretty-print body-start (point-max)))))))
         (unless (eq (char-before (point-max)) ?\n)
           (goto-char (point-max))
           (insert "\n"))
         (goto-char (point-max))
         (pcase-dolist (`(,comment . ,result) jq-output)
           (insert "\n")
-          (let ((start (point)))
-            (insert comment "\n")
-            (when comment-start
-              (comment-region start (point))))
+          (dothttp--insert-commented comment "\n")
           (when result
             (insert result "\n")))
         (goto-char (point-min))
         (setq-local header-line-format
                     (dothttp--format-header-line status elapsed body exit-code))
         (setq buffer-read-only t)))
-    (display-buffer buf dothttp-response-display-alist)))
+    (dothttp--display-response-buffer buf)))
 
 
 ;;; Async Execution
@@ -807,7 +771,7 @@ CONTENT-TYPE, ACTION, RAW-P, EXIT-CODE control selection."
                      (setq dothttp--current-process nil)))
                  (if (process-get proc 'dothttp-cancelled)
                      (kill-buffer output-buf)
-                   (let* ((elapsed (float-time (time-subtract (current-time) start-time)))
+                   (let* ((elapsed (float-time (time-since start-time)))
                           (output (with-current-buffer output-buf
                                     (buffer-string)))
                           (exit-code (process-exit-status proc)))
@@ -863,39 +827,35 @@ CONTENT-TYPE, ACTION, RAW-P, EXIT-CODE control selection."
         (message "dothttp: environment set to '%s'" dothttp--current-environment)
       (message "dothttp: environment cleared"))))
 
-(defun dothttp-next-request ()
-  "Jump to next request."
-  (interactive)
-  (end-of-line)
-  (if (re-search-forward dothttp--method-re nil t)
+(defun dothttp-next-request (&optional n)
+  "Move to the start of the next request.
+With prefix argument N, move to the Nth next request; a negative N
+moves backward."
+  (interactive "p")
+  (setq n (or n 1))
+  (if (> n 0) (end-of-line) (beginning-of-line))
+  (if (re-search-forward dothttp--method-re nil t n)
       (goto-char (match-beginning 0))
-    (goto-char (point-max))
+    (goto-char (if (> n 0) (point-max) (point-min)))
     (message "No more requests")))
 
-(defun dothttp-prev-request ()
-  "Jump to previous request."
-  (interactive)
-  (beginning-of-line)
-  (if (re-search-backward dothttp--method-re nil t)
-      (goto-char (match-beginning 0))
-    (goto-char (point-min))
-    (message "No previous requests")))
+(defun dothttp-previous-request (&optional n)
+  "Move to the start of the previous request.
+With prefix argument N, move to the Nth previous request."
+  (interactive "p")
+  (dothttp-next-request (- (or n 1))))
 
-(defvar dothttp-navigation-repeat-map
-  (let ((map (make-sparse-keymap)))
-    (define-key map (kbd "n") #'dothttp-next-request)
-    (define-key map (kbd "p") #'dothttp-prev-request)
-    map)
-  "Repeat map for request navigation.")
-
-(put 'dothttp-next-request 'repeat-map 'dothttp-navigation-repeat-map)
-(put 'dothttp-prev-request 'repeat-map 'dothttp-navigation-repeat-map)
+(defvar-keymap dothttp-navigation-repeat-map
+  :doc "Repeat map for request navigation."
+  :repeat t
+  "n" #'dothttp-next-request
+  "p" #'dothttp-previous-request)
 
 (defun dothttp-show-response ()
   "Display the response buffer."
   (interactive)
   (if-let* ((buf (get-buffer (dothttp--response-buffer-name)))
-            (win (display-buffer buf dothttp-response-display-alist)))
+            (win (dothttp--display-response-buffer buf)))
       (select-window win)
     (message "No response buffer")))
 
@@ -904,10 +864,6 @@ CONTENT-TYPE, ACTION, RAW-P, EXIT-CODE control selection."
   (interactive)
   (clrhash dothttp--global-variables)
   (message "dothttp: global variables cleared"))
-
-(defun dothttp--kill-buffer-cleanup ()
-  "Clean up when a dothttp buffer is killed."
-  (run-hooks 'dothttp-kill-buffer-hook))
 
 (provide 'dothttp)
 ;;; dothttp.el ends here

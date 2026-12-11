@@ -12,128 +12,90 @@
 
 ;;; Code:
 
-(require 'dothttp nil t)
+(require 'dothttp)
 
-(defvar dothttp-methods)
-(defvar dothttp-backend-alist)
-(defvar dothttp-mode-map)
-(declare-function dothttp-rebuild-font-lock "dothttp")
-(declare-function dothttp--parse-request-at-point "dothttp")
-(declare-function dothttp--resolve-request "dothttp")
-
-
+
 ;;; Customization
 
 (defcustom dothttp-grpcurl-executable "grpcurl"
-  "Path to grpcurl executable."
+  "Name of the grpcurl program."
   :group 'dothttp
   :type 'string)
 
 (defcustom dothttp-grpcui-executable "grpcui"
-  "Path to grpcui executable."
+  "Name of the grpcui program."
   :group 'dothttp
   :type 'string)
 
-
-;;; Variables
-
-(defvar-local dothttp-grpc--processes nil
-  "List of grpcui processes launched from this buffer.")
-
-
+
 ;;; Command Builder
 
 (defun dothttp-grpc--parse-url (url)
-  "Parse gRPC URL into (HOST-PORT . SERVICE/METHOD)."
+  "Return gRPC URL as (HOST-PORT . SERVICE/METHOD)."
   (if (string-match "\\`\\([^/]+\\)/\\(.*\\)\\'" url)
       (cons (match-string 1 url) (match-string 2 url))
     (cons url nil)))
 
 (defun dothttp-grpc--base-args (req)
-  "Build common grpcurl/grpcui args from REQ.
-Return (ARGS HOST-PORT SERVICE-METHOD)."
-  (let* ((url (plist-get req :url))
-         (parsed (dothttp-grpc--parse-url url))
-         (host-port (car parsed))
-         (service-method (cdr parsed))
-         (meta (plist-get req :meta))
-         (plaintext (alist-get 'plaintext meta))
-         (proto (alist-get 'proto meta))
-         (args '()))
-    (when plaintext
-      (push "-plaintext" args))
-    (when proto
-      (let ((dir (file-name-directory proto))
-            (file (file-name-nondirectory proto)))
-        (push "-import-path" args)
-        (push (or dir ".") args)
-        (push "-proto" args)
-        (push file args)))
-    (list (nreverse args) host-port service-method)))
+  "Return the common grpcurl and grpcui arguments for REQ.
+The value is (ARGS HOST-PORT SERVICE-METHOD)."
+  (pcase-let* ((`(,host-port . ,service-method)
+                (dothttp-grpc--parse-url (plist-get req :url)))
+               (meta (plist-get req :meta))
+               (proto (alist-get 'proto meta)))
+    (list `(,@(and (alist-get 'plaintext meta) '("-plaintext"))
+            ,@(and proto
+                   (list "-import-path" (or (file-name-directory proto) ".")
+                         "-proto" (file-name-nondirectory proto))))
+          host-port service-method)))
 
 (defun dothttp-grpc--build-args (req)
-  "Build grpcurl argument list from resolved request REQ."
-  (pcase-let* ((`(,base-args ,host-port ,service-method) (dothttp-grpc--base-args req))
-               (headers (plist-get req :headers))
-               (body (plist-get req :body))
+  "Return the grpcurl arguments for resolved request REQ."
+  (pcase-let* ((`(,base-args ,host-port ,service-method)
+                (dothttp-grpc--base-args req))
                (action (alist-get 'action (plist-get req :meta))))
-    (append
-     base-args
-     (if (member action '("list" "describe"))
-         (append (list host-port action)
-                 (when (and service-method (not (string-empty-p service-method)))
-                   (list service-method)))
-       (append
-        (mapcan (lambda (h)
-                  (list "-H" (format "%s: %s" (car h) (cdr h))))
-                headers)
-        (list "-d" (or body "{}") host-port)
-        (when service-method (list service-method)))))))
+    (if (member action '("list" "describe"))
+        `(,@base-args ,host-port ,action
+                      ,@(and service-method (not (string-empty-p service-method))
+                             (list service-method)))
+      `(,@base-args
+        ,@(dothttp--header-args (plist-get req :headers))
+        "-d" ,(or (plist-get req :body) "{}") ,host-port
+        ,@(and service-method (list service-method))))))
 
-
+
 ;;; Interactive Commands
 
 ;;;###autoload
 (defun dothttp-open-grpcui ()
-  "Launch grpcui for the gRPC service at point."
+  "Launch grpcui for the gRPC service at point.
+Killing the buffer stops it."
   (interactive)
   (unless (executable-find dothttp-grpcui-executable)
     (user-error "Executable not found: %s" dothttp-grpcui-executable))
   (pcase-let* ((req (dothttp--resolve-request (dothttp--parse-request-at-point)))
                (`(,base-args ,host-port ,_service) (dothttp-grpc--base-args req))
-               (args (append base-args (list host-port)))
-               (source-buf (current-buffer))
-               (output-acc ""))
+               (output ""))
     (message "dothttp: launching grpcui for %s..." host-port)
-    (let ((proc (make-process
-                 :name "dothttp-grpcui"
-                 :command (cons dothttp-grpcui-executable args)
-                 :filter
-                 (lambda (proc chunk)
-                   (setq output-acc (concat output-acc chunk))
-                   (when (string-match "\\(https?://[^ \n]+\\)[ \n]" output-acc)
-                     (set-process-filter proc #'ignore)
-                     (browse-url (match-string 1 output-acc))))
-                 :sentinel
-                 (lambda (proc _event)
-                   (when (eq (process-status proc) 'exit)
-                     (when (buffer-live-p source-buf)
-                       (with-current-buffer source-buf
-                         (setq dothttp-grpc--processes
-                               (delq proc dothttp-grpc--processes))))
-                     (unless (zerop (process-exit-status proc))
-                       (message "dothttp: grpcui exited with code %d"
-                                (process-exit-status proc))))))))
-      (push proc dothttp-grpc--processes))))
+    (make-process
+     :name "dothttp-grpcui"
+     :buffer (current-buffer)
+     :noquery t
+     :command `(,dothttp-grpcui-executable ,@base-args ,host-port)
+     :filter
+     (lambda (proc chunk)
+       (setq output (concat output chunk))
+       (when (string-match "\\(https?://[^ \n]+\\)[ \n]" output)
+         (set-process-filter proc #'ignore)
+         (browse-url (match-string 1 output))))
+     :sentinel
+     (lambda (proc _event)
+       (when (and (eq (process-status proc) 'exit)
+                  (not (zerop (process-exit-status proc))))
+         (message "dothttp: grpcui exited with code %d"
+                  (process-exit-status proc)))))))
 
-(defun dothttp-grpc--kill-processes ()
-  "Kill all grpcui processes launched from this buffer."
-  (dolist (proc dothttp-grpc--processes)
-    (when (process-live-p proc)
-      (delete-process proc)))
-  (setq dothttp-grpc--processes nil))
-
-
+
 ;;; Registration
 
 (add-to-list 'dothttp-methods "GRPC")
@@ -144,8 +106,7 @@ Return (ARGS HOST-PORT SERVICE-METHOD)."
             :build-args #'dothttp-grpc--build-args
             :raw-response t))
 
-(define-key dothttp-mode-map (kbd "C-c C-o") #'dothttp-open-grpcui)
-(add-hook 'dothttp-kill-buffer-hook #'dothttp-grpc--kill-processes)
+(keymap-set dothttp-mode-map "C-c C-o" #'dothttp-open-grpcui)
 
 (provide 'dothttp-grpc)
 ;;; dothttp-grpc.el ends here

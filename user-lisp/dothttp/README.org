@@ -17,22 +17,22 @@ Based on JetBrains HTTP Client format:
 
 * Comparison
 
-| Feature             | JetBrains IDE        | httpyac              | dothttp.el             |
-|---------------------+----------------------+----------------------+------------------------|
-| Runtime             | Java (built-in)      | Node.js              | Emacs Lisp + =curl=      |
-| gRPC                | Built-in             | Built-in             | =grpcurl= / =grpcui=       |
-| WebSocket           | Supported            | Supported            | ---                    |
-| GraphQL             | Supported            | Supported            | ---                    |
+| Feature             | JetBrains IDE          | httpyac                | dothttp.el                 |
+|---------------------+------------------------+------------------------+----------------------------|
+| Runtime             | Java (built-in)        | Node.js                | Emacs Lisp + =curl=        |
+| gRPC                | Built-in               | Built-in               | =grpcurl= / =grpcui=       |
+| WebSocket           | Supported              | Supported              | ---                        |
+| GraphQL             | Supported              | Supported              | ---                        |
 | Response handler    | JavaScript (=>=)       | JavaScript (=>=)       | =jq= (=> jq EXPR=)         |
-| Variable assignment | =client.global.set()=  | =client.global.set()=  | => jq-set VAR EXPR=      |
-| Pre-request scripts | JavaScript           | JavaScript           | ---                    |
-| Environment files   | =http-client.env.json= | =http-client.env.json= | =http-client.env.json=   |
-| =.env= / =dotenv=       | ---                  | Supported            | ---                    |
-| Cookies             | Supported            | Supported            | ---                    |
-| =@proto= directive    | ---                  | ---                  | =.proto= for grpcurl     |
-| =@action= directive   | ---                  | ---                  | =list= / =describe= (gRPC) |
-| Multiple handlers   | Supported            | Supported            | Single per request     |
-| Editor              | IntelliJ IDEA        | VS Code / CLI        | Emacs                  |
+| Variable assignment | =client.global.set()=  | =client.global.set()=  | => jq-set VAR EXPR=        |
+| Pre-request scripts | JavaScript             | JavaScript             | ---                        |
+| Environment files   | =http-client.env.json= | =http-client.env.json= | =http-client.env.json=     |
+| =.env= / =dotenv=   | ---                    | Supported              | ---                        |
+| Cookies             | Supported              | Supported              | ---                        |
+| =@proto= directive  | ---                    | ---                    | =.proto= for grpcurl       |
+| =@action= directive | ---                    | ---                    | =list= / =describe= (gRPC) |
+| Multiple handlers   | Supported              | Supported              | Single per request         |
+| Editor              | IntelliJ IDEA          | VS Code / CLI          | Emacs                      |
 
 * Prerequisites
 
@@ -67,27 +67,27 @@ For gRPC support, also load the extension:
 
 All bindings are active in =dothttp-mode= buffers:
 
-| Key         | Command                    | Description                                  |
-|-------------+----------------------------+----------------------------------------------|
+| Key           | Command                      | Description                                  |
+|---------------+------------------------------+----------------------------------------------|
 | =C-c C-c=     | =dothttp-send-request=       | Send request at point                        |
 | =C-u C-c C-c= | =dothttp-send-request=       | Send and show interpolated request in output |
 | =C-c C-k=     | =dothttp-kill-request=       | Cancel running request                       |
 | =C-c C-e=     | =dothttp-select-environment= | Select or clear environment                  |
 | =C-c C-r=     | =dothttp-show-response=      | Show response buffer                         |
-| =C-c C-n=     | =dothttp-next-request=       | Jump to next request (repeatable: =n=)         |
-| =C-c C-p=     | =dothttp-prev-request=       | Jump to previous request (repeatable: =p=)     |
+| =C-c C-n=     | =dothttp-next-request=       | Jump to next request (repeatable: =n=)       |
+| =C-c C-p=     | =dothttp-previous-request=   | Jump to previous request (repeatable: =p=)   |
 
 With =dothttp-grpc= loaded:
 
-| Key     | Command             | Description                             |
-|---------+---------------------+-----------------------------------------|
+| Key       | Command               | Description                             |
+|-----------+-----------------------+-----------------------------------------|
 | =C-c C-o= | =dothttp-open-grpcui= | Launch grpcui for gRPC service at point |
 
 Additional commands (not bound by default):
 
-| Command                    | Description                         |
-|----------------------------+-------------------------------------|
-| =dothttp-clear-variables=    | Clear all global variables (jq-set) |
+| Command                   | Description                         |
+|---------------------------+-------------------------------------|
+| =dothttp-clear-variables= | Clear all global variables (jq-set) |
 
 * Environments
 
@@ -115,18 +115,18 @@ Variables are referenced as ={{variable}}= in URLs, headers, and body.
 
 ** Dynamic Variables
 
-| Variable                         | Value                        |
-|----------------------------------+------------------------------|
-| ={{$uuid}}= / ={{$random.uuid}}=     | Random UUID v4               |
-| ={{$timestamp}}=                   | Unix timestamp               |
-| ={{$isoTimestamp}}=                | ISO 8601 timestamp           |
-| ={{$randomInt}}=                   | Random integer (0--999)      |
-| ={{$random.email}}=                | Random email address         |
+| Variable                           | Value                          |
+|------------------------------------+--------------------------------|
+| ={{$uuid}}= / ={{$random.uuid}}=   | Random UUID v4                 |
+| ={{$timestamp}}=                   | Unix timestamp                 |
+| ={{$isoTimestamp}}=                | ISO 8601 timestamp             |
+| ={{$randomInt}}=                   | Random integer (0--999)        |
+| ={{$random.email}}=                | Random email address           |
 | ={{$random.integer(from, to)}}=    | Random integer in =[from, to)= |
 | ={{$random.float(from, to)}}=      | Random float in =[from, to)=   |
-| ={{$random.alphabetic(length)}}=   | Random alphabetic string     |
-| ={{$random.alphanumeric(length)}}= | Random alphanumeric string   |
-| ={{$random.hexadecimal(length)}}=  | Random hexadecimal string    |
+| ={{$random.alphabetic(length)}}=   | Random alphabetic string       |
+| ={{$random.alphanumeric(length)}}= | Random alphanumeric string     |
+| ={{$random.hexadecimal(length)}}=  | Random hexadecimal string      |
 
 ** Global Variables
 
@@ -238,31 +238,32 @@ GRPC example.com:443/package.ServiceName
 
 ** Meta directives
 
-| Directive      | Effect                                |
-|----------------+---------------------------------------|
-| =# @name NAME=   | Name the request (shown in messages)  |
-| =# @no-redirect= | Disable following redirects           |
-| =# @proto FILE=  | Set =.proto= file for gRPC              |
+| Directive        | Effect                                    |
+|------------------+-------------------------------------------|
+| =# @name NAME=   | Name the request (shown in messages)      |
+| =# @no-redirect= | Disable following redirects               |
+| =# @proto FILE=  | Set =.proto= file for gRPC                |
 | =# @action ACT=  | =list= or =describe= (gRPC introspection) |
-| =# @plaintext=   | Connect without TLS (gRPC)            |
+| =# @plaintext=   | Connect without TLS (gRPC)                |
 
 * Alternatives
 
-| Project               | Runtime       | Format                           |
-|-----------------------+---------------+----------------------------------|
+| Project               | Runtime       | Format                             |
+|-----------------------+---------------+------------------------------------|
 | [[https://www.jetbrains.com/help/idea/http-client-cli.html][ijhttp]]                | Java (JB CLI) | JetBrains =.http=                  |
 | [[https://httpyac.github.io/][httpyac]]               | Node.js       | JetBrains =.http= + own extensions |
-| [[https://github.com/pashutk/restclient.el][restclient.el]]         | Emacs Lisp    | Own format                       |
-| [[https://github.com/federicotdn/verb][verb]]                  | Emacs Lisp    | Org-mode based                   |
+| [[https://github.com/pashutk/restclient.el][restclient.el]]         | Emacs Lisp    | Own format                         |
+| [[https://github.com/federicotdn/verb][verb]]                  | Emacs Lisp    | Org-mode based                     |
 | [[https://marketplace.visualstudio.com/items?itemName=humao.rest-client][REST Client (VS Code)]] | VS Code       | Own =.http= format                 |
 
 * Customization
 
-| Variable                       | Default                  | Description                |
-|--------------------------------+--------------------------+----------------------------|
-| =dothttp-curl-executable=        | ="curl"=                   | Path to curl               |
-| =dothttp-grpcurl-executable=     | ="grpcurl"=                | Path to grpcurl            |
-| =dothttp-grpcui-executable=      | ="grpcui"=                 | Path to grpcui             |
-| =dothttp-jq-executable=          | ="jq"=                     | Path to jq                 |
-| =dothttp-timeout=                | =30=                       | Request timeout in seconds |
-| =dothttp-response-display-alist= | side window, bottom, 40% | Response buffer display    |
+| Variable                           | Default                  | Description                     |
+|------------------------------------+--------------------------+---------------------------------|
+| =dothttp-curl-executable=          | ="curl"=                 | Path to curl                    |
+| =dothttp-grpcurl-executable=       | ="grpcurl"=              | Path to grpcurl                 |
+| =dothttp-grpcui-executable=        | ="grpcui"=               | Path to grpcui                  |
+| =dothttp-jq-executable=            | ="jq"=                   | Path to jq                      |
+| =dothttp-timeout=                  | =30=                     | Request timeout in seconds      |
+| =dothttp-large-response-threshold= | 2 MB                     | Larger bodies are not formatted |
+| =dothttp-response-display-alist=   | side window, bottom, 40% | Response buffer display         |
