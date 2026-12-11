@@ -2351,10 +2351,6 @@ Covers both working-tree faces and reference-revision faces."
     "E" '(ansible-vault-with-editor-encrypt :wk "encrypt")
     "D" '(ansible-vault-with-editor-decrypt :wk "decrypt")))
 
-(use-package mise
-  :hook
-  (after-init-hook . global-mise-mode))
-
 (use-package proced
   :ensure nil
   :init

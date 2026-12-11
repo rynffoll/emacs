@@ -254,7 +254,6 @@
   - [[#editorconfig][editorconfig]]
   - [[#docker][docker]]
   - [[#ansible][ansible]]
-  - [[#mise][mise]]
   - [[#proced][proced]]
   - [[#disk-usage][disk-usage]]
   - [[#daemons][daemons]]
@@ -3659,13 +3658,6 @@ go install github.com/go-delve/delve/cmd/dlv@latest
     "e" '(ansible-vault-with-editor-edit :wk "edit")
     "E" '(ansible-vault-with-editor-encrypt :wk "encrypt")
     "D" '(ansible-vault-with-editor-decrypt :wk "decrypt")))
-#+end_src
-
-** mise
-#+begin_src emacs-lisp
-(use-package mise
-  :hook
-  (after-init-hook . global-mise-mode))
 #+end_src
 
 ** proced
