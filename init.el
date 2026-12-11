@@ -261,6 +261,7 @@ For mode hooks of buffers that do not show point."
     "TAB" '(:keymap tab-prefix-map :wk "tab-bar")
 
     "SPC"     '(:ignore t :wk "popbuf")
+    "SPC a"   '+popbuf-frame-tab-bar-tree-agents
     "SPC g"   'popbuf-frame-magit-status
     "SPC TAB" '+popbuf-frame-tab-bar-tree
 
@@ -711,6 +712,7 @@ Related issues:
           ;; After truncation: indicators are never cut.
           tab-bar-status-tab-name-format
           tab-bar-tab-name-format-hints
+          tab-bar-tree-tab-name-format-marker
           tab-bar-tab-name-format-close-button
           ;; Color bar after padding: at the tab's edge.  Both before
           ;; face: the tab face covers them.
@@ -731,24 +733,17 @@ Related issues:
 
 (use-package tab-bar-status
   :ensure nil
-  :preface
-  (defun +tab-bar-status-blink-tree ()
-    "Blink the indicators in tab-bar-tree buffers without redrawing them.
-Rebuild the header line: its summary blinks too."
-    (mapc #'blinker-update-buffer
-          (match-buffers '(derived-mode . tab-bar-tree-buffer-mode)))
-    (tab-bar-tree-update-header-line))
   :general
   (tab-prefix-map
    "!" 'tab-bar-status-switch-to-tab
    "*" 'tab-bar-status-toggle)
   :init
-  (setq tab-bar-tree-tab-messages-function #'tab-bar-status-tab-messages)
+  (setq tab-bar-tree-tab-nodes-function #'tab-bar-status-tab-messages)
   :config
   (add-to-list 'global-mode-string 'tab-bar-status-mode-line t)
   :hook
   (tab-bar-status-change-hook . tab-bar-tree-update)
-  (tab-bar-status-blink-hook . +tab-bar-status-blink-tree))
+  (tab-bar-status-blink-hook . tab-bar-tree-update-header-line))
 
 (use-package tab-bar-status-system-taskbar
   :ensure nil
@@ -794,7 +789,7 @@ Rebuild the header line: its summary blinks too."
     "Return the tree toggle icon."
     (require 'nerd-icons)
     (concat (nerd-icons-mdicon "nf-md-tab")
-            ;; Terminals only: the icon covers the next cell.
+            ;; Terminals: the icon covers the next cell.
             (propertize " " 'display '(when (display-graphic-p) . ""))))
   :init
   (add-to-list 'tab-bar-format #'tab-bar-tree-format-button)
@@ -803,16 +798,17 @@ Rebuild the header line: its summary blinks too."
    "SPC" '+popbuf-frame-tab-bar-tree)
   ( :keymaps 'tab-bar-tree-buffer-mode-map :states 'normal
     "RET" 'tab-bar-tree-select
-    "TAB" 'tab-bar-tree-toggle-group
+    "TAB" 'tab-bar-tree-toggle-fold
     "gr" 'tab-bar-tree-refresh)
   :config
   (with-eval-after-load 'winum
     (add-to-list 'winum-assign-functions #'+winum-assign-9-to-tab-bar-tree))
   (setq tab-bar-tree-button (+tab-bar-tree-icon))
+  (setq tab-bar-tree-current-tab-background-function
+        #'tab-bar-theme-tab-tint)
   (setq tab-bar-tree-header-format '(tab-bar-color-bar-strut
                                      tab-bar-tree-format-button
-                                     tab-bar-theme-separator
-                                     tab-bar-tree-header-format-group-truncated
+                                     tab-bar-tree-header-format-title
                                      tab-bar-tree-header-format-align-right
                                      tab-bar-format-global
                                      tab-bar-theme-separator))
@@ -2502,6 +2498,40 @@ Covers both working-tree faces and reference-revision faces."
   (with-eval-after-load 'consult
     (add-to-list 'consult-buffer-sources '+claude-code-ide-consult-buffer t)
     (add-to-list 'consult-buffer-sources '+claude-code-ide-consult-project-buffer t)))
+
+(use-package tab-bar-tree-agents
+  :ensure nil
+  :preface
+  (defun +popbuf-frame-tab-bar-tree-agents ()
+    "Toggle the agent tree in a `popbuf-frame'."
+    (interactive)
+    (popbuf-frame #'tab-bar-tree-agents-render
+                  '((window-parameters (mode-line-format) (tab-line-format)))))
+  (defun +tab-bar-tree-agents-icon (name)
+    "Return the codicon NAME as an agent tree icon."
+    (require 'nerd-icons)
+    (concat (nerd-icons-codicon name)
+            ;; Terminals: the icon covers the next cell.
+            (propertize " " 'display '(when (display-graphic-p) . ""))))
+  :config
+  (setq tab-bar-tree-agents-tab-color-function #'tab-bar-theme-tab-color)
+  (setq tab-bar-tree-agents-icon (+tab-bar-tree-agents-icon "nf-cod-copilot"))
+  (setq tab-bar-tree-agents-status-icons
+        (mapcar (pcase-lambda (`(,status . ,name))
+                  (cons status (+tab-bar-tree-agents-icon name)))
+                '((error . "nf-cod-copilot_error")
+                  (blocked . "nf-cod-copilot_blocked")
+                  (flag . "nf-cod-copilot_warning")
+                  (working . "nf-cod-copilot_in_progress")
+                  (done . "nf-cod-copilot_success")
+                  (idle . "nf-cod-copilot_snooze")))))
+
+(use-package tab-bar-tree-agents-claude
+  :ensure nil
+  :after tab-bar-tree-agents
+  :demand t
+  :config
+  (setq tab-bar-tree-agents-backend tab-bar-tree-agents-claude-backend))
 
 (use-package copilot
   :general

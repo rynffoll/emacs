@@ -39,7 +39,7 @@
 ;; - `tab-bar-status-summary' counts tabs per status, and
 ;;   `tab-bar-status-mode-line' shows it for a mode line;
 ;; - `tab-bar-status-tab-messages' returns the messages of a tab's
-;;   buffers, for `tab-bar-tree-tab-messages-function';
+;;   buffers as nodes, for `tab-bar-tree-tab-nodes-function';
 ;; - `tab-bar-status-switch-to-tab' goes to a tab with a status.
 ;;
 ;; The only statuses kept here are marks, set on a tab by hand with
@@ -72,7 +72,7 @@ so return early for buffers they do not handle."
   :type 'hook
   :group 'tab-bar-status)
 
-(defcustom tab-bar-status-tab-predicate #'tab-bar-project-contains-p
+(defcustom tab-bar-status-tab-predicate #'tab-bar-project-tab-p
   "Predicate returning non-nil if a buffer's status shows on a tab.
 Called with the tab and the buffer's `default-directory'."
   :type 'function
@@ -103,8 +103,8 @@ and `blinker-interval'."
 
 (defcustom tab-bar-status-blink-hook nil
   "Hook run when blinking indicators are dimmed or restored.
-For buffers that show tab names, e.g. a tree of tabs: call
-`blinker-update-buffer' on them."
+Use it to rebuild blinking text that is not in a buffer, e.g. a header
+line.  Text of `blinker-string' in a buffer blinks without it."
   :type 'hook
   :group 'tab-bar-status)
 
@@ -368,9 +368,9 @@ formatters, e.g. `tab-bar-theme-tab-group-format-functions'."
 
 ;;;###autoload
 (defun tab-bar-status-tab-messages (tab _i)
-  "Return the messages of TAB's buffers.
+  "Return the messages of TAB's buffers, as string nodes.
 They are in the order of `tab-bar-status-alist'.  For
-`tab-bar-tree-tab-messages-function'."
+`tab-bar-tree-tab-nodes-function'."
   (seq-keep (lambda (entry) (plist-get (cdr entry) :message))
             (tab-bar-status--tab-entries tab (tab-bar-status--entries))))
 

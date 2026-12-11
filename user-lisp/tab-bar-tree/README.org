@@ -16,30 +16,43 @@ marks, indicators and colors as the tab bar.
 bar.  =tab-bar-tree-get-focus= selects the tree window: clicks in the
 tree do not select it.  The tree buffer is in =tab-bar-tree-buffer-mode=.
 
-| Key         | Command                                           |
-|-------------+---------------------------------------------------|
-| =RET=       | =tab-bar-tree-select=: select a tab, fold a group |
-| =TAB=       | =tab-bar-tree-toggle-group=: fold a group         |
-| =n= =p=     | next, previous line                               |
-| =g=         | =tab-bar-tree-refresh=                            |
+| Key     | Command                                                                   |
+|---------+---------------------------------------------------------------------------|
+| =RET=   | =tab-bar-tree-select=: select a tab, fold a group, or run a node's action |
+| =TAB=   | =tab-bar-tree-toggle-fold=: fold a group, a tab or a node                 |
+| =n= =p= | next, previous line                                                       |
+| =g=     | =tab-bar-tree-refresh=                                                    |
 
 =tab-bar-tree-render= returns the tree buffer, for display elsewhere,
 e.g. in a child frame.
 
+* Nodes
+
+=tab-bar-tree-tab-nodes-function= returns the nodes under a tab, or
+=(:children NODES :folded FOLDED)= to fold the tab by default.  A node is a
+plist with =:label=, =:key=, =:children=, =:folded=, =:properties= and
+=:action=, or a string for =(:label STRING)=.  A tab with nodes gets a
+fold marker and folds them; so does a node with a =:key= and
+children.  Put
+=tab-bar-tree-tab-name-format-marker= in
+=tab-bar-tab-name-format-functions=, after the hints, to place a tab's
+marker; else it precedes the label.  =tab-bar-tree-folded-p= and
+=tab-bar-tree-toggle-fold= read and change the fold state of the
+current tree buffer; =tab-bar-tree-render-function=, buffer-local,
+renders a tree buffer of its own, e.g. that of =tab-bar-tree-agents=.
+
 * Layout
 
-#+begin_example
-┌───────────────────────────────┐
-│ ≡ group:emacs                 │ ← header line    tab-bar-tree-header-format
-├───────────────────────────────┤
-│ 1 *scratch*                   │ ← tab label      tab-bar-tab-name-format-function
-│ emacs                         │ ← group label    tab-bar-tab-group-format-function
-│    2 emacs                    │ ← tab label      indented by tab-bar-tree-indent
-│     working: Reading files    │ ← message        tab-bar-tree-tab-messages-function
-│    3 *Proced*                 │ ← tab label
-│ 4 dotfiles                    │ ← group label, folded
-└───────────────────────────────┘
-#+end_example
+[[file:images/tab-bar-tree.svg]]
+
+| Line  | Shows                                                                     |
+|-------+---------------------------------------------------------------------------|
+| tab   | its label; =tab-bar-tree-fold= =(tab . NAME)=, =tab-bar-tree= =(tab . I)= |
+| group | its label; =tab-bar-tree-fold= =(group . NAME)=                           |
+| node  | face =tab-bar-tree-node=, aligned to the text of its tab's label          |
+
+The bars come from =tab-bar-color-bar=, a prefix of tab and group
+labels.  Nodes have no bar.
 
 Labels come from the tab bar's format functions, so whatever styles the
 tab bar styles the tree too.  A folded group, the current one too, hides
@@ -47,10 +60,10 @@ its tabs; core prefixes its label with the hint of its first tab.
 
 The tree is re-rendered on tab-bar hooks, after =tab-bar-tabs-set= and
 =tab-bar-tree-refresh-commands=, and on =tab-bar-tree-update=: call it
-when labels or messages change, e.g. from a change hook.  When the
-selected window or its buffer changes, the tree is re-rendered only if
-the current tab's automatic name changed; tabs with an explicit name
-are skipped.
+when labels or nodes change, e.g. from a change hook.
+When the selected window or its buffer changes, the tree is
+re-rendered only if the current tab's automatic name changed; tabs
+with an explicit name are skipped.
 
 * Header line
 
@@ -88,13 +101,13 @@ call =tab-bar-tree-update-header-line= from a hook or advice:
   (add-to-list 'tab-bar-format #'tab-bar-tree-format-button))
 #+end_src
 
-| Option                               | Meaning                                  |
-|--------------------------------------+------------------------------------------|
-| =tab-bar-tree-display-alist=         | side window parameters, width in columns |
-| =tab-bar-tree-indent=                | indentation of a grouped tab             |
-| =tab-bar-tree-tab-background=        | keep the label faces' background         |
-| =tab-bar-tree-button=                | label of the toggle button               |
-| =tab-bar-tree-header-format=         | header line items                        |
-| =tab-bar-tree-tab-messages-function= | messages under a tab                     |
-| =tab-bar-tree-tab-message=           | face of the messages                     |
-| =tab-bar-tree-refresh-commands=      | commands that change a tab in place      |
+| Option                            | Meaning                                  |
+|-----------------------------------+------------------------------------------|
+| =tab-bar-tree-display-alist=      | side window parameters, width in columns |
+| =tab-bar-tree-indent=             | indentation of a grouped tab             |
+| =tab-bar-tree-tab-background=     | keep the label faces' background         |
+| =tab-bar-tree-button=             | label of the toggle button               |
+| =tab-bar-tree-header-format=      | header line items                        |
+| =tab-bar-tree-tab-nodes-function= | nodes under a tab                        |
+| =tab-bar-tree-node=               | face of the lines of nodes               |
+| =tab-bar-tree-refresh-commands=   | commands that change a tab in place      |

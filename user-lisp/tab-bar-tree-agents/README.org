@@ -1,0 +1,43 @@
+#+title: tab-bar-tree-agents
+#+author: Ruslan Kamashev
+
+The tabs of =tab-bar-tree= with the agent sessions in Emacs under them,
+in a buffer of its own.
+
+[[file:images/tab-bar-tree-agents.svg]]
+
+A session's line shows its status and message, from =tab-bar-status=,
+and, from its transcript, its title, branch and model.  A tab with one
+session shows it on the tab's line; a folded tab with more shows the
+most urgent one, "name: message ⁺N".  =TAB= on a session shows its
+latest events, =RET= goes to it; on a tab or a group, =TAB= folds it.
+Other buffers of a tab keep their =tab-bar-status= messages.
+
+| Line    | Shows                                                    |
+|---------+----------------------------------------------------------|
+| session | name, status, title, branch and model                    |
+| event   | time, status, tool and label, the latest of its session  |
+
+* Backend
+
+=tab-bar-tree-agents-backend= is a plist of the functions of the agent
+running the sessions: =:buffers=, =:name=, =:transcript= and =:parse=.
+=tab-bar-tree-agents-claude-backend=, in =tab-bar-tree-agents-claude.el=,
+is that of Claude Code in claude-code-ide.
+
+* Configuration
+
+#+begin_src emacs-lisp
+(use-package tab-bar-tree-agents
+  :config
+  (setq tab-bar-tree-agents-tab-color-function #'tab-bar-theme-tab-color))
+
+(use-package tab-bar-tree-agents-claude
+  :after tab-bar-tree-agents
+  :demand t
+  :config
+  (setq tab-bar-tree-agents-backend tab-bar-tree-agents-claude-backend))
+#+end_src
+
+=tab-bar-tree-agents= shows the buffer; =tab-bar-tree-agents-render=
+returns it, for display elsewhere, e.g. in a child frame.

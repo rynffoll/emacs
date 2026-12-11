@@ -18,7 +18,8 @@ timer runs only while a package has text to blink and a frame has focus.
                     └─ stops when no function is left or no frame has focus
 
  blinker-string ──► text built on each redisplay: dimmed or not, per the phase
-               └──► text inserted in a buffer ──► blinker-update-buffer, in place
+               └──► text inserted in a buffer ──► updated in place on each blink,
+                                                  in the buffers of visible windows
 #+end_example
 
 * API
@@ -29,7 +30,8 @@ timer runs only while a package has text to blink and a frame has focus.
   function is called on each blink and returns non-nil while it has
   such text
 - =blinker-update-buffer= — dim or restore the text of =blinker-string=
-  in a buffer, without redrawing it
+  in a buffer, without redrawing it.  Each blink calls it on the buffers
+  of visible windows, child frames too
 - =blinker-dimmed-p= — non-nil while blinking text is dimmed, for text
   that blinks another way, e.g. changes its string
 

@@ -24,7 +24,8 @@
 ;;; Commentary:
 
 ;; Prototype.  Shows the tab bar's tabs in a fixed-width side window,
-;; one per line, grouped by tab group.  Groups can be folded.
+;; one per line, grouped by tab group.  You can fold groups, tabs with
+;; nodes, and nodes.
 ;;
 ;; Labels come from `tab-bar-tab-name-format-function' and
 ;; `tab-bar-tab-group-format-function', so the tree shows the same
@@ -65,16 +66,45 @@ e.g. \\[tab-bar-tree-refresh]."
   :type 'boolean
   :group 'tab-bar-tree)
 
-(defcustom tab-bar-tree-tab-messages-function nil
-  "Function returning the messages shown under a tab.
-Called with TAB and I, as `tab-bar-tab-name-format-function'; returns a
-list of strings.  Call `tab-bar-tree-update' when they change."
+(defcustom tab-bar-tree-current-tab-background-function nil
+  "Function returning the background of the current tab's line, or nil.
+Called with TAB and I, as `tab-bar-tab-name-format-function'.  The
+background spans the window width.  A nil value of the option or of the
+function means no background."
   :type '(choice (const :tag "None" nil) function)
   :group 'tab-bar-tree)
 
-(defface tab-bar-tree-tab-message '((t :inherit shadow :height 0.8))
-  "Face of the messages under a tab.
-See `tab-bar-tree-tab-messages-function'."
+(defcustom tab-bar-tree-tab-nodes-function nil
+  "Function returning the nodes shown under a tab.
+Called with TAB and I, as `tab-bar-tab-name-format-function'.  Returns
+a list of nodes.  A node is a plist, or a string for (:label STRING):
+
+  :label       its text, or a function returning it, called when the
+               line is drawn
+  :key         identifies it for folding
+  :children    nodes under it, folded with it if it has a :key
+  :folded      non-nil if it is folded by default
+  :properties  text properties of its line
+  :action      function called by `tab-bar-tree-select' on its line
+
+Instead of a list, it can return (:children NODES :folded FOLDED).
+FOLDED non-nil folds the tab by default.  Put
+`tab-bar-tree-tab-name-format-marker' in
+`tab-bar-tab-name-format-functions' to place the tab's fold marker.
+Call `tab-bar-tree-update' when the nodes change."
+  :type '(choice (const :tag "None" nil) function)
+  :group 'tab-bar-tree)
+
+(defface tab-bar-tree-node '((t :inherit shadow :height 0.8))
+  "Face of the lines of nodes under a tab.
+See `tab-bar-tree-tab-nodes-function'."
+  :group 'tab-bar-tree)
+
+(defcustom tab-bar-tree-title "tabs"
+  "Title of the tree, shown by `tab-bar-tree-header-format-title'.
+A string in the `shadow' face, or a function with no arguments that
+returns the string."
+  :type '(choice string function)
   :group 'tab-bar-tree)
 
 (defcustom tab-bar-tree-header-format '(tab-bar-tree-format-button
@@ -90,6 +120,7 @@ of the frame's selected window.  Items after
 line is rebuilt on each render and by `tab-bar-tree-update-header-line'."
   :type 'hook
   :options '(tab-bar-tree-format-button
+             tab-bar-tree-header-format-title
              tab-bar-tree-header-format-group
              tab-bar-tree-header-format-group-truncated
              tab-bar-separator
@@ -145,8 +176,36 @@ A frame's tree buffer name ends in its `frame-id'.")
 ;; Survives a repeated call of `tab-bar-tree-buffer-mode' in the buffer.
 (put 'tab-bar-tree--frame 'permanent-local t)
 
-(defvar-local tab-bar-tree--collapsed nil
-  "Names of the folded groups.")
+(defvar-local tab-bar-tree--toggled nil
+  "Fold keys of the groups, tabs and nodes not in their default state.")
+
+(defvar-local tab-bar-tree-render-function #'tab-bar-tree-render
+  "Function rendering the tree buffer, called in its frame.
+Folding and `tab-bar-tree-refresh' call it.")
+
+(defconst tab-bar-tree-fold-markers '("› " . "⌵ ")
+  "Fold markers of tabs and nodes: (FOLDED . OPEN).")
+
+(defconst tab-bar-tree--no-marker
+  (make-string (string-width (car tab-bar-tree-fold-markers)) ?\s)
+  "Blank as wide as a fold marker, for nodes that do not fold.")
+
+(defvar-local tab-bar-tree--widths nil
+  "Hash table of string widths in the tree buffer.
+It maps a string to (STRING . PIXELS).")
+
+(defvar tab-bar-tree--nodes nil
+  "Vector of the nodes of the tabs shown, by number, while rendering.")
+
+(defvar tab-bar-tree-render-window nil
+  "Window the tree buffer is rendered for, while rendering, or nil.
+The window can be on an invisible frame, e.g. that of a popup.")
+
+(defvar-local tab-bar-tree--stale nil
+  "Non-nil if an update skipped the buffer while it was hidden.")
+
+(defvar-local tab-bar-tree--rendered-width nil
+  "Body width in pixels of the window the buffer was rendered for.")
 
 (defvar-local tab-bar-tree--tab-name nil
   "Name of the current tab at the last render.")
@@ -164,7 +223,7 @@ A frame's tree buffer name ends in its `frame-id'.")
           (setq tab-bar-tree--frame (or frame (selected-frame)))
           (current-buffer)))))
 
-(defun tab-bar-tree--buffers ()
+(defun tab-bar-tree-buffers ()
   "Return the tree buffers of all frames."
   ;; PERF: By name, not a scan of all buffers: it runs on each blink.
   (seq-keep (lambda (frame) (get-buffer (tab-bar-tree--buffer-name frame)))
@@ -174,7 +233,7 @@ A frame's tree buffer name ends in its `frame-id'.")
   :doc "Keymap for `tab-bar-tree-buffer-mode'."
   :parent special-mode-map
   "RET"     #'tab-bar-tree-select
-  "TAB"     #'tab-bar-tree-toggle-group
+  "TAB"     #'tab-bar-tree-toggle-fold
   ;; Keep `mouse-drag-region' from selecting the tree window on press.
   "<down-mouse-1>" #'ignore
   "<mouse-1>" #'tab-bar-tree-select
@@ -193,53 +252,183 @@ A frame's tree buffer name ends in its `frame-id'.")
     (select-window other)))
 
 (defun tab-bar-tree-select (&optional event)
-  "Select the tab on the current line, or toggle the group on it.
+  "Select the tab on the current line, fold its group, or run its action.
 If EVENT is a mouse event, act on the clicked line instead."
   (interactive (list last-input-event))
   (let* ((position (and (mouse-event-p event) (event-start event)))
          (window (if position (posn-window position) (selected-window)))
-         ;; Read the property at line start, wherever point is.
-         (line (with-selected-window window
-                 (when position (goto-char (posn-point position)))
-                 (get-text-property (line-beginning-position) 'tab-bar-tree)))
+         (buffer (window-buffer window))
+         ;; Read the properties at line start, wherever point is.
+         (bol (with-selected-window window
+                (when position (goto-char (posn-point position)))
+                (pos-bol)))
+         (line (get-text-property bol 'tab-bar-tree buffer))
+         (action (get-text-property bol 'tab-bar-tree-action buffer))
          (tab-p (eq (car-safe line) 'tab))
-         (frame (buffer-local-value 'tab-bar-tree--frame (window-buffer window))))
-    (cond
-     ;; In a child frame, e.g. a popup, selecting a tab dismisses the tree.
-     ((frame-parent (window-frame window))
-      (when tab-p
-        (quit-window nil window)
-        (select-frame-set-input-focus frame)))
-     ;; Leave the tree window before selecting a tab, so that it is not
-     ;; saved as the old tab's selected window.  Toggling a group from
-     ;; the keyboard keeps focus.
-     ((and (eq window (selected-window)) (or position tab-p))
-      (tab-bar-tree--leave-window)))
-    (with-selected-frame frame
-      (pcase line
-        (`(tab . ,i) (tab-bar-select-tab i))
-        (`(group . ,group)
-         ;; After a click, another buffer is current.
-         (with-current-buffer (window-buffer window)
-           (tab-bar-tree--toggle group)))))))
+         (frame (buffer-local-value 'tab-bar-tree--frame buffer)))
+    (if action
+        (with-selected-window window
+          (funcall action))
+      (cond
+       ;; In a child frame, e.g. a popup, selecting a tab dismisses the tree.
+       ((frame-parent (window-frame window))
+        (when tab-p
+          (quit-window nil window)
+          (select-frame-set-input-focus frame)))
+       ;; Leave the tree window before selecting a tab, so that it is not
+       ;; saved as the old tab's selected window.  Toggling a group from
+       ;; the keyboard keeps focus.
+       ((and (eq window (selected-window)) (or position tab-p))
+        (tab-bar-tree--leave-window)))
+      (with-selected-frame frame
+        (pcase line
+          (`(tab . ,i) (tab-bar-select-tab i))
+          (`(group . ,group)
+           ;; After a click, another buffer is current.
+           (with-current-buffer buffer
+             (tab-bar-tree-toggle-fold (cons 'group group)))))))))
 
-(defun tab-bar-tree--toggle (group)
-  "Fold GROUP in the current tree buffer, or unfold it if folded."
-  (setq tab-bar-tree--collapsed
-        (if (member group tab-bar-tree--collapsed)
-            (delete group tab-bar-tree--collapsed)
-          (cons group tab-bar-tree--collapsed)))
+(defun tab-bar-tree--render-buffer ()
+  "Render the current tree buffer, in its frame."
   (let ((buffer (current-buffer)))
     ;; Selecting the frame makes its window's buffer current.
     (with-selected-frame tab-bar-tree--frame
       (with-current-buffer buffer
-        (tab-bar-tree-render)))))
+        (funcall tab-bar-tree-render-function)))))
 
-(defun tab-bar-tree-toggle-group ()
-  "Fold the group on the current line, or unfold it if folded."
-  (interactive)
-  (pcase (get-text-property (line-beginning-position) 'tab-bar-tree)
-    (`(group . ,group) (tab-bar-tree--toggle group))))
+(defun tab-bar-tree-folded-p (key &optional default)
+  "Return non-nil if KEY is folded in the current tree buffer.
+KEY is (group . NAME), (tab . NAME) or (node . ID), ID a node's :key.
+DEFAULT non-nil means KEY is folded unless toggled."
+  (xor default (member key tab-bar-tree--toggled)))
+
+(defun tab-bar-tree-tab-open-p (i)
+  "Return non-nil if the nodes under the tab at number I are shown.
+Valid only while rendering."
+  (and tab-bar-tree--nodes
+       (plist-get (aref tab-bar-tree--nodes i) :open)))
+
+(defun tab-bar-tree--tab-key (tab)
+  "Return the fold key of TAB."
+  (cons 'tab (alist-get 'name tab)))
+
+(defun tab-bar-tree-toggle-fold (key)
+  "Fold KEY in the current tree buffer, or unfold it if folded.
+KEY is as for `tab-bar-tree-folded-p'.  Interactively, KEY is the fold
+key of the current line: that of its group, tab or node, or of the
+node's parent."
+  (interactive (list (get-text-property (pos-bol) 'tab-bar-tree-fold)))
+  (when key
+    (setq tab-bar-tree--toggled
+          (if (member key tab-bar-tree--toggled)
+              (delete key tab-bar-tree--toggled)
+            (cons key tab-bar-tree--toggled)))
+    (tab-bar-tree--render-buffer)))
+
+;;;###autoload
+(defun tab-bar-tree-tab-name-format-marker (name _tab i)
+  "Return NAME after the fold marker of the tab at number I, in a tree.
+For `tab-bar-tab-name-format-functions', after the hints."
+  (if-let* ((node (and tab-bar-tree--nodes (aref tab-bar-tree--nodes i)))
+            ((plist-get node :foldable)))
+      (concat (tab-bar-tree--marker (plist-get node :open)) name)
+    name))
+
+(defun tab-bar-tree--marker (open)
+  "Return the fold marker, open if OPEN is non-nil."
+  (propertize (if open (cdr tab-bar-tree-fold-markers) (car tab-bar-tree-fold-markers))
+              'face 'shadow
+              'tab-bar-tree-marker t))
+
+(defun tab-bar-tree--tab-node (tab i)
+  "Return the nodes of TAB at number I as (:children NODES :folded FOLDED).
+That is the value of `tab-bar-tree-tab-nodes-function', in one form."
+  (let ((items (funcall tab-bar-tree-tab-nodes-function tab i)))
+    (if (keywordp (car-safe items))
+        items
+      (list :children items))))
+
+(defun tab-bar-tree--marker-end (label)
+  "Return the position after the fold marker in LABEL, or nil if none."
+  (when-let* ((start (text-property-any 0 (length label) 'tab-bar-tree-marker t label)))
+    (next-single-property-change start 'tab-bar-tree-marker label (length label))))
+
+(defun tab-bar-tree-string-width (string)
+  "Return the width of STRING in pixels in the current tree buffer.
+The value is cached until the faces of the buffer change."
+  (let* ((table (or tab-bar-tree--widths
+                    (setq tab-bar-tree--widths (make-hash-table :test #'equal))))
+         (cached (gethash string table)))
+    (if (equal-including-properties (car cached) string)
+        (cdr cached)
+      ;; Labels with changing text fill the table: limit its size.
+      (when (> (hash-table-count table) 1000)
+        (clrhash table))
+      (let ((string (copy-sequence string)))
+        (cdr (puthash string (cons string (string-pixel-width string (current-buffer)))
+                      table))))))
+
+(defun tab-bar-tree-align-to (x)
+  "Return a space that aligns the text after it to X pixels."
+  (propertize " " 'display `(space :align-to (,x))))
+
+(defun tab-bar-tree--node-x (indent label)
+  "Return the x in pixels of the node lines under a tab line.
+INDENT and LABEL are those of the tab line.  The x is after the fold
+marker of LABEL."
+  (tab-bar-tree-string-width
+   (concat indent (substring label 0 (or (tab-bar-tree--marker-end label) 0)))))
+
+(defun tab-bar-tree-child-x (indent label)
+  "Return the x in pixels of the node text under a tab line.
+INDENT and LABEL are those of the tab line."
+  (+ (tab-bar-tree--node-x indent label) (tab-bar-tree--node-step)))
+
+(defvar tab-bar-tree--node-step nil
+  "Indentation of child nodes in pixels, cached while rendering.")
+
+(defun tab-bar-tree--node-step ()
+  "Return the indentation of child nodes in pixels: a marker's width."
+  (with-memoization tab-bar-tree--node-step
+    (string-pixel-width (propertize (car tab-bar-tree-fold-markers)
+                                    'face 'tab-bar-tree-node)
+                        (current-buffer))))
+
+(defun tab-bar-tree--format-children (children x parent-key)
+  "Return the lines of the nodes CHILDREN at X pixels, each after a newline.
+PARENT-KEY is the fold key of the lines of nodes that do not fold."
+  (mapconcat
+   (lambda (child)
+     (let* ((child (if (stringp child) (list :label child) child))
+            (label (plist-get child :label))
+            (children (plist-get child :children))
+            (action (plist-get child :action))
+            (fold-key (and (plist-get child :key) children
+                           (cons 'node (plist-get child :key))))
+            (open (and fold-key
+                       (not (tab-bar-tree-folded-p fold-key
+                                                   (plist-get child :folded)))))
+            (line (concat (tab-bar-tree-align-to x)
+                          (if fold-key
+                              (tab-bar-tree--marker open)
+                            tab-bar-tree--no-marker)
+                          (if (functionp label) (funcall label) label))))
+       (add-face-text-property 0 (length line) 'tab-bar-tree-node t line)
+       (add-text-properties 0 (length line)
+                            `( tab-bar-tree-fold ,(or fold-key parent-key)
+                               ,@(and action `( tab-bar-tree-action ,action
+                                                mouse-face highlight))
+                               ,@(plist-get child :properties))
+                            line)
+       (concat "\n" line
+               (when open
+                 (tab-bar-tree--format-children
+                  children (+ x (tab-bar-tree--node-step)) fold-key)))))
+   children))
+
+(defun tab-bar-tree-group-open-p (group)
+  "Return non-nil if GROUP, a group name or nil, shows its tabs."
+  (not (and group (tab-bar-tree-folded-p (cons 'group group)))))
 
 (defun tab-bar-tree--group-string (tab i current-p open-p)
   "Return the group label of TAB at index I.
@@ -249,11 +438,107 @@ reads."
   (let ((tab-bar-show-inactive-group-tabs open-p))
     (funcall tab-bar-tab-group-format-function tab i current-p)))
 
-(defun tab-bar-tree--goto-line (line)
-  "Move point to the start of LINE and return point."
-  (goto-char (point-min))
-  (forward-line (1- line))
-  (point))
+(defun tab-bar-tree--line-id ()
+  "Return the tab or group and the fold key of the current line."
+  ;; By number, not name: an automatic name follows the buffer.
+  (let ((pos (pos-bol)))
+    (cons (get-text-property pos 'tab-bar-tree)
+          (get-text-property pos 'tab-bar-tree-fold))))
+
+(defun tab-bar-tree--window-places ()
+  "Return the places of the points of the current buffer's windows.
+A place is (WINDOW ID N COLUMN LINE): the `tab-bar-tree--line-id' of
+the point's line, the number of lines with ID before it, the column of
+point and the line number."
+  (mapcar (lambda (window)
+            (save-excursion
+              (goto-char (window-point window))
+              (let ((id (tab-bar-tree--line-id))
+                    (column (- (point) (pos-bol)))
+                    (line 1)
+                    (n 0))
+                (while (zerop (forward-line -1))
+                  (incf line)
+                  (when (equal (tab-bar-tree--line-id) id)
+                    (incf n)))
+                (list window id n column line))))
+          (get-buffer-window-list nil nil t)))
+
+(defun tab-bar-tree--restore-window-places (places)
+  "Move the window points back to their PLACES.
+PLACES is as `tab-bar-tree--window-places' returns.  A place whose ID
+is gone keeps its line number."
+  (pcase-dolist (`(,window ,id ,n ,column ,line) places)
+    (when (window-live-p window)
+      (let ((pos (save-excursion
+                   (goto-char (point-min))
+                   ;; The Nth line with ID, else the last one.
+                   (let (found)
+                     (while (and (>= n 0) (not (eobp)))
+                       (when (equal (tab-bar-tree--line-id) id)
+                         (setq found (point)
+                               n (1- n)))
+                       (forward-line 1))
+                     (if found
+                         (goto-char found)
+                       (goto-char (point-min))
+                       (forward-line (1- line))))
+                   (min (+ (point) column) (pos-eol)))))
+        ;; PERF: Setting a window's point redisplays it.
+        (unless (eql pos (window-point window))
+          (set-window-point window pos))))))
+
+(defun tab-bar-tree--set-contents (source)
+  "Replace the contents of the current buffer with the string SOURCE.
+Keep the overlays and markers of unchanged text.  Keep each window
+point on its line."
+  (let ((inhibit-read-only t))
+    (save-restriction
+      (widen)
+      (let ((old (buffer-string)))
+        ;; PERF: Most renders change nothing, many only properties.
+        (unless (equal-including-properties old source)
+          (let ((places (tab-bar-tree--window-places)))
+            (unless (string= old source)
+              (tab-bar-tree--replace-text source))
+            ;; Unchanged text keeps its old properties: take SOURCE's.
+            (let ((inhibit-modification-hooks t)
+                  (intervals (object-intervals source)))
+              (if intervals
+                  (pcase-dolist (`(,beg ,end ,properties) intervals)
+                    (set-text-properties (1+ beg) (1+ end) properties))
+                (set-text-properties (point-min) (point-max) nil)))
+            ;; By the new properties.
+            (tab-bar-tree--restore-window-places places)))))))
+
+(defun tab-bar-tree--replace-text (source)
+  "Replace the text of the current buffer with that of string SOURCE.
+Keep the overlays and markers of unchanged text."
+  ;; Overlays keep their extent in lines and their end column: text
+  ;; inserted into one, e.g. that of `hl-line-mode', does not stretch it.
+  (let ((empty (= (point-min) (point-max)))
+        (extents (mapcar (lambda (overlay)
+                           (let ((start (overlay-start overlay))
+                                 (end (overlay-end overlay)))
+                             (list overlay
+                                   (- (line-number-at-pos end)
+                                      (line-number-at-pos start))
+                                   (save-excursion
+                                     (goto-char end)
+                                     (current-column)))))
+                         (overlays-in (point-min) (point-max)))))
+    (replace-region-contents (point-min) (point-max) source)
+    ;; Point at the end of empty text stays at the end of SOURCE.
+    (when empty
+      (goto-char (point-min)))
+    (pcase-dolist (`(,overlay ,lines ,column) extents)
+      (when (overlay-buffer overlay)
+        (move-overlay overlay (overlay-start overlay)
+                      (save-excursion
+                        (goto-char (overlay-start overlay))
+                        (forward-line lines)
+                        (move-to-column column)
+                        (point)))))))
 
 ;;;###autoload
 (defun tab-bar-tree-render ()
@@ -264,64 +549,97 @@ Usable for display outside the side window too, e.g. in a child frame."
          (tab (assq 'current-tab tabs))
          (current-group (funcall tab-bar-tab-group-function tab)))
     (with-current-buffer buf
-      (let* ((inhibit-read-only t)
-             ;; Saved as line numbers: `erase-buffer' resets every
-             ;; window's start and point.
-             (line (line-number-at-pos))
-             (windows (mapcar (lambda (window)
-                                (list window
-                                      (line-number-at-pos (window-start window))
-                                      (line-number-at-pos (window-point window))))
-                              (get-buffer-window-list buf nil t)))
+      ;; Remap first: labels, nodes and the header line are measured
+      ;; with the buffer's faces.
+      (tab-bar-tree--remap-faces)
+      (let* ((tab-bar-tree--nodes (and tab-bar-tree-tab-nodes-function
+                                       (make-vector (1+ (length tabs)) nil)))
+             ;; Also on an invisible frame, as for a popup.
+             (tab-bar-tree-render-window (get-buffer-window buf t))
+             (tab-bar-tree--node-step nil)
              (previous-group nil)
-             (i 0))
+             (i 0)
+             lines)
+        ;; Before any label: a label may be built for another tab, e.g.
+        ;; to measure it.
+        (when tab-bar-tree--nodes
+          (seq-do-indexed
+           (lambda (tab index)
+             (when (tab-bar-tree-group-open-p
+                    (funcall tab-bar-tab-group-function tab))
+               (let* ((i (1+ index))
+                      (node (tab-bar-tree--tab-node tab i))
+                      (foldable (and (plist-get node :children) t))
+                      (open (and foldable
+                                 (not (tab-bar-tree-folded-p
+                                       (tab-bar-tree--tab-key tab)
+                                       (plist-get node :folded))))))
+                 (aset tab-bar-tree--nodes i
+                       (list :children (plist-get node :children)
+                             :foldable foldable :open open)))))
+           tabs))
         (setq tab-bar-tree--tab-name (alist-get 'name tab))
-        (erase-buffer)
         (dolist (tab tabs)
           (setq i (1+ i))
           (let* ((group (funcall tab-bar-tab-group-function tab))
-                 (open-p (not (and group
-                                   (member group tab-bar-tree--collapsed)))))
+                 (open-p (tab-bar-tree-group-open-p group)))
             (unless (equal group previous-group)
               (setq previous-group group)
               (when group
-                (insert (propertize (tab-bar-tree--group-string
-                                     ;; Folded, the current group is
-                                     ;; labeled as an inactive one.
-                                     tab i (and open-p (equal group current-group))
-                                     open-p)
-                                    'tab-bar-tree (cons 'group group)
-                                    'mouse-face 'highlight)
-                        "\n")))
+                (push (concat (propertize (tab-bar-tree--group-string
+                                           ;; Label a folded current group
+                                           ;; as an inactive one.
+                                           tab i (and open-p (equal group current-group))
+                                           open-p)
+                                          'tab-bar-tree (cons 'group group)
+                                          'tab-bar-tree-fold (cons 'group group)
+                                          'mouse-face 'highlight)
+                              "\n")
+                      lines)))
             (when open-p
-              (let* ((indent (make-string (if group tab-bar-tree-indent 0) ?\s))
-                     (messages
-                      (mapconcat
-                       (lambda (message)
-                         (concat "\n" indent " "
-                                 (propertize message
-                                             'face 'tab-bar-tree-tab-message)))
-                       (and tab-bar-tree-tab-messages-function
-                            (funcall tab-bar-tree-tab-messages-function
-                                     tab i)))))
-                ;; `tab-bar-tree' covers the indentation and messages, so
-                ;; RET works there; `mouse-face' covers the label only.
-                (insert (propertize
-                         (concat indent
-                                 (propertize
-                                  (funcall tab-bar-tab-name-format-function tab i)
-                                  'mouse-face 'highlight)
-                                 messages)
-                         'tab-bar-tree (cons 'tab i))
-                        "\n")))))
-        (pcase-dolist (`(,window ,start ,point) windows)
-          (set-window-start window (tab-bar-tree--goto-line start) t)
-          (set-window-vscroll window 0)
-          (set-window-point window (tab-bar-tree--goto-line point)))
-        (tab-bar-tree--goto-line line))
-      ;; Remap first: the header line measures its items with the
-      ;; buffer's faces.
-      (tab-bar-tree--remap-faces)
+              (let* ((indent (make-string (if group tab-bar-tree-indent 0)
+                                          ?\s))
+                     (node (and tab-bar-tree--nodes (aref tab-bar-tree--nodes i)))
+                     (open (plist-get node :open))
+                     (marker (and (plist-get node :foldable)
+                                  (tab-bar-tree--marker open)))
+                     (key (and marker (tab-bar-tree--tab-key tab)))
+                     (label (funcall tab-bar-tab-name-format-function tab i))
+                     (label (if (and marker
+                                     (not (tab-bar-tree--marker-end label)))
+                                ;; The name format did not place the marker.
+                                (concat marker label)
+                              label))
+                     (children (plist-get node :children))
+                     (body
+                      (and open
+                           (tab-bar-tree--format-children
+                            ;; PERF: Measured only for nodes shown.
+                            children (tab-bar-tree--node-x indent label) key))))
+                ;; `tab-bar-tree' covers the indentation and nodes,
+                ;; so RET works there; `mouse-face' covers the label
+                ;; only.
+                (let* ((head (propertize (concat indent
+                                                 (propertize label
+                                                             'mouse-face 'highlight))
+                                         'tab-bar-tree-fold key))
+                       (line (concat (propertize (concat head body)
+                                                 'tab-bar-tree (cons 'tab i))
+                                     "\n")))
+                  (when-let* (((eq (car tab) 'current-tab))
+                              (fn tab-bar-tree-current-tab-background-function)
+                              (color (funcall fn tab i)))
+                    ;; Include the newline: the background extends to the window
+                         ;; edge.  It covers the label's own background.
+                    (add-face-text-property 0 (1+ (length head))
+                                            `(:background ,color :extend t)
+                                            nil line))
+                  (push line lines))))))
+        (tab-bar-tree--set-contents (apply #'concat (nreverse lines)))
+        (setq tab-bar-tree--stale nil
+              tab-bar-tree--rendered-width
+              (and tab-bar-tree-render-window
+                   (window-body-width tab-bar-tree-render-window t))))
       (tab-bar-tree--set-header-line))
     buf))
 
@@ -411,8 +729,8 @@ is a minibuffer window, of the window the minibuffer was entered from."
     (when rest
       (tab-bar-tree--header-face rest))
     (setq tab-bar-tree--header-line
-          (list left (string-pixel-width left (current-buffer))
-                rest (and rest (string-pixel-width rest (current-buffer)))))))
+          (list left (tab-bar-tree-string-width left)
+                rest (and rest (tab-bar-tree-string-width rest))))))
 
 (defun tab-bar-tree--align-right (rest-width width)
   "Return a space aligning REST-WIDTH pixels to the right of WIDTH."
@@ -431,6 +749,13 @@ An item for `tab-bar-tree-header-format', as `tab-bar-format-align-right'
 for `tab-bar-format'."
   ;; A marker: the header line is split at it.
   nil)
+
+(defun tab-bar-tree-header-format-title ()
+  "Return the title of the tree, see `tab-bar-tree-title'.
+An item for `tab-bar-tree-header-format'."
+  (concat " " (if (functionp tab-bar-tree-title)
+                  (funcall tab-bar-tree-title)
+                (propertize tab-bar-tree-title 'face 'shadow))))
 
 (defun tab-bar-tree-header-format-group ()
   "Return the current tab's group as \"group:NAME\", or \"group:none\".
@@ -495,7 +820,11 @@ bar, also gets its background.  Label backgrounds follow
                                                      :height height))
                           '(header-line header-line-active
                             header-line-inactive)))
-            tab-bar-tree--remap-key key)
+            tab-bar-tree--remap-key key
+            ;; Its widths are of the old faces.
+            tab-bar-tree--header-line nil)
+      (when tab-bar-tree--widths
+        (clrhash tab-bar-tree--widths))
       (when labels
         (dolist (face tab-bar-tree--faces)
           (push (face-remap-add-relative face :background labels)
@@ -503,6 +832,8 @@ bar, also gets its background.  Label backgrounds follow
 
 (define-derived-mode tab-bar-tree-buffer-mode special-mode "TabTree"
   "Major mode for the tab tree buffer."
+  ;; Rendered, not edited.
+  (buffer-disable-undo)
   (setq cursor-type nil
         truncate-lines t
         mode-line-format nil
@@ -513,12 +844,22 @@ bar, also gets its background.  Label backgrounds follow
               right-fringe-width 0
               left-margin-width 0
               right-margin-width 0)
+  ;; Without a right fringe, a truncated line ends in the truncation
+  ;; glyph: an ellipsis, as for tab names.
+  (let ((table (if standard-display-table
+                   (copy-sequence standard-display-table)
+                 (make-display-table))))
+    (set-display-table-slot table 'truncation
+                            (make-glyph-code ?… 'tab-bar-tree-node))
+    (setq buffer-display-table table))
   ;; No horizontal scrolling in a narrow window, as in
   ;; `speedbar-window-mode'.
   (setq-local auto-hscroll-mode nil)
   (setq-local window-size-fixed 'width)
   ;; Delete the side windows here: `tab-bar-tree--delete-window' refuses
   ;; while the mode is on, leaving them showing another buffer.
+  (add-hook 'window-buffer-change-functions #'tab-bar-tree--window-shown nil t)
+  (add-hook 'window-size-change-functions #'tab-bar-tree--window-shown nil t)
   (add-hook 'kill-buffer-hook #'tab-bar-tree--kill-buffer nil t))
 
 (defvar tab-bar-tree-mode)
@@ -597,22 +938,36 @@ too narrow for a new tree window."
       (tab-bar-tree--draw))))
 
 (defun tab-bar-tree--update-frame (&rest _)
-  "Re-render the selected frame's tree if a window shows it.
+  "Re-render the selected frame's tree if a visible window shows it.
 The window may be in another frame, e.g. a child frame."
   ;; PERF: Render only: redisplaying the buffer in its window redraws
   ;; the whole frame.
   (when-let* (((not tab-bar-tree--updating))
-              (buffer (get-buffer (tab-bar-tree--buffer-name)))
-              ((get-buffer-window-list buffer nil t)))
-    (let ((tab-bar-tree--updating t))
-      (tab-bar-tree-render))))
+              (buffer (get-buffer (tab-bar-tree--buffer-name))))
+    (if (get-buffer-window buffer 'visible)
+        (let ((tab-bar-tree--updating t))
+          (with-current-buffer buffer
+            (funcall tab-bar-tree-render-function)))
+      ;; Rendered when shown, by `tab-bar-tree--window-shown'.
+      (setf (buffer-local-value 'tab-bar-tree--stale buffer) t))))
+
+(defun tab-bar-tree--window-shown (window)
+  "Render the tree in WINDOW if it is stale or WINDOW's width changed.
+For `window-buffer-change-functions' and `window-size-change-functions'."
+  ;; Also run, with the tree current, for a window that stopped showing
+  ;; it.
+  (when (and (eq (window-buffer window) (current-buffer))
+             (or tab-bar-tree--stale
+                 (not (eql (window-body-width window t)
+                           tab-bar-tree--rendered-width))))
+    (tab-bar-tree--render-buffer)))
 
 ;;;###autoload
 (defun tab-bar-tree-update (&rest _)
   "Re-render the trees shown in all frames.
-For use as a hook function or advice when tab labels or messages change.
+For use as a hook function or advice when tab labels or nodes change.
 Arguments are ignored."
-  (dolist (buffer (tab-bar-tree--buffers))
+  (dolist (buffer (tab-bar-tree-buffers))
     (let ((frame (buffer-local-value 'tab-bar-tree--frame buffer)))
       (when (frame-live-p frame)
         (with-selected-frame frame
@@ -632,7 +987,7 @@ deferred to a timer."
                                (assq 'current-tab (frame-parameter frame 'tabs)))))
               (buffer (get-buffer (tab-bar-tree--buffer-name frame)))
               ((not (eq (window-buffer) buffer)))
-              ((get-buffer-window-list buffer nil t))
+              ((get-buffer-window buffer t))
               ((not (equal (funcall tab-bar-tab-name-function)
                            (buffer-local-value 'tab-bar-tree--tab-name buffer)))))
     (setq tab-bar-tree--name-timer
@@ -673,20 +1028,25 @@ deferred to a timer."
   "Rebuild the tree header lines of all frames.
 For use as a hook function or advice when `tab-bar-tree-header-format'
 items change.  Arguments are ignored."
-  (dolist (buffer (tab-bar-tree--buffers))
+  (dolist (buffer (tab-bar-tree-buffers))
     (let ((frame (buffer-local-value 'tab-bar-tree--frame buffer)))
-      ;; PERF: A hidden tree gets its header on the next render.
-      (when (and (frame-live-p frame) (get-buffer-window buffer t))
-        (with-selected-frame frame
-          (with-current-buffer buffer
-            (tab-bar-tree--set-header-line)
-            (force-mode-line-update)))))))
+      (when (frame-live-p frame)
+        (if (get-buffer-window buffer 'visible)
+            (with-selected-frame frame
+              (with-current-buffer buffer
+                (tab-bar-tree--set-header-line)
+                (force-mode-line-update)))
+          ;; PERF: Rebuilt when shown, by `tab-bar-tree--window-shown'.
+          (setf (buffer-local-value 'tab-bar-tree--stale buffer) t))))))
 
 ;;;###autoload
 (defun tab-bar-tree-refresh ()
-  "Re-render the tree, showing it if hidden."
+  "Re-render the tree, showing it if hidden.
+In a tree buffer, render that buffer with `tab-bar-tree-render-function'."
   (interactive)
-  (tab-bar-tree--show))
+  (if (derived-mode-p 'tab-bar-tree-buffer-mode)
+      (tab-bar-tree--render-buffer)
+    (tab-bar-tree--show)))
 
 ;;;###autoload
 (defun tab-bar-tree-get-focus ()
@@ -778,7 +1138,7 @@ The tab bar is hidden while the mode is on."
       (tab-bar-tree--leave-window))
     ;; Other tabs drop the tree window on selection, see
     ;; `tab-bar-tree--restore-windows'.
-    (mapc #'kill-buffer (tab-bar-tree--buffers))
+    (mapc #'kill-buffer (tab-bar-tree-buffers))
     (setopt tab-bar-show t)))
 
 (provide 'tab-bar-tree)

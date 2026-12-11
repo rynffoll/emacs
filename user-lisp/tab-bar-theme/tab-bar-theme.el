@@ -244,6 +244,15 @@ tab color.  A string or a face is used as is; nil disables dimming.  See
   :set #'tab-bar-theme--set-and-apply
   :group 'tab-bar-theme)
 
+(defcustom tab-bar-theme-tab-tint-blend 0.1
+  "How much of its color the tint of a tab keeps.
+A number is the fraction of the way from the default background toward
+the tab color.  A string or a face is used as is.  See
+`tab-bar-theme-tab-tint'."
+  :type '(choice (float :tag "Fraction of the way from the background")
+                 color face)
+  :group 'tab-bar-theme)
+
 (defcustom tab-bar-theme-tab-name-padding " "
   "String used to pad each tab name on both sides."
   :type 'string
@@ -562,6 +571,17 @@ The color is the foreground of the face TAB is colored with, see
 `tab-bar-color-bar-color-function'."
   (and tab (tab-bar-theme--face-color
             (tab-bar-theme--tab-color-face tab i 'tabs))))
+
+;;;###autoload
+(defun tab-bar-theme-tab-tint (tab i)
+  "Return the color of TAB at slot I, tinted.
+`tab-bar-theme-tab-tint-blend' sets the tint.  A tab without a color
+takes the default foreground.  For example, for
+`tab-bar-tree-current-tab-background-function'."
+  (tab-bar-theme--resolve-color tab-bar-theme-tab-tint-blend
+                                (face-background 'default nil t)
+                                (or (tab-bar-theme-tab-color tab i)
+                                    (face-foreground 'default nil t))))
 
 (defun tab-bar-theme--shift-color (color fraction)
   "Shift the lightness of COLOR by FRACTION, keeping its hue.

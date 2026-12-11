@@ -98,8 +98,8 @@ they return early for buffers they do not handle.
 * API
 
 - =tab-bar-status-update= — redisplay and run =tab-bar-status-change-hook=
-- =tab-bar-status-tab-messages= — the messages of a tab, a value for
-  =tab-bar-tree-tab-messages-function=
+- =tab-bar-status-tab-messages= — the messages of a tab as nodes, a
+  value for =tab-bar-tree-tab-nodes-function=
 - =tab-bar-status-summary= — counts of tabs per status, as a string
 - =tab-bar-status-mode-line= — the summary of the selected frame's tabs, a
   mode line construct
@@ -127,19 +127,14 @@ alternates with its string in
 #+begin_src emacs-lisp
 (use-package tab-bar-status
   :init
-  (setq tab-bar-tree-tab-messages-function #'tab-bar-status-tab-messages)
+  (setq tab-bar-tree-tab-nodes-function #'tab-bar-status-tab-messages)
   :hook
   (tab-bar-status-change-hook . tab-bar-tree-update)
-  (tab-bar-status-blink-hook . my-blink-tree)
+  ;; The header line's summary blinks too.
+  (tab-bar-status-blink-hook . tab-bar-tree-update-header-line)
   :config
   ;; Shown on the tab bar by `tab-bar-format-global'.
-  (add-to-list 'global-mode-string 'tab-bar-status-mode-line t)
-  ;; Blink in tree buffers without redrawing them; the summary in the
-  ;; header line blinks too.
-  (defun my-blink-tree ()
-    (mapc #'blinker-update-buffer
-          (match-buffers '(derived-mode . tab-bar-tree-buffer-mode)))
-    (tab-bar-tree-update-header-line)))
+  (add-to-list 'global-mode-string 'tab-bar-status-mode-line t))
 
 (setq tab-bar-tab-name-format-functions
       '(tab-bar-tab-name-format-truncated
@@ -153,11 +148,11 @@ alternates with its string in
   (after-init-hook . tab-bar-status-system-taskbar-mode))
 #+end_src
 
-| Option                          | Meaning                                                                            |
-|---------------------------------+------------------------------------------------------------------------------------|
-| =tab-bar-status-functions=      | backends: buffer → status report                                                   |
-| =tab-bar-status-tab-predicate=  | tab and buffer directory → status shows on tab                                     |
-| =tab-bar-status-alist=          | statuses: indicator string and face, order                                         |
-| =tab-bar-status-change-hook=    | run by =tab-bar-status-update=                                                     |
-| =tab-bar-status-blink-statuses= | statuses whose indicator blinks on a tab and in the summary                        |
-| =tab-bar-status-blink-hook=     | run on each blink; call =blinker-update-buffer= on buffers showing tab names       |
+| Option                          | Meaning                                                                      |
+|---------------------------------+------------------------------------------------------------------------------|
+| =tab-bar-status-functions=      | backends: buffer → status report                                             |
+| =tab-bar-status-tab-predicate=  | tab and buffer directory → status shows on tab                               |
+| =tab-bar-status-alist=          | statuses: indicator string and face, order                                   |
+| =tab-bar-status-change-hook=    | run by =tab-bar-status-update=                                               |
+| =tab-bar-status-blink-statuses= | statuses whose indicator blinks on a tab and in the summary                  |
+| =tab-bar-status-blink-hook=     | run on each blink; rebuild blinking text outside buffers, e.g. a header line |

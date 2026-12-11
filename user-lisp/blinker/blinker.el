@@ -49,7 +49,8 @@
 ;;   (blinker-start #'my-blink)
 ;;
 ;; Text of `blinker-string' inserted in a buffer blinks without a
-;; redraw of the buffer: call `blinker-update-buffer' from the function.
+;; redraw of the buffer.  Each blink calls `blinker-update-buffer' on the
+;; buffers of visible windows, child frames too.
 ;;
 ;; The timer runs only while a function returns non-nil and a frame has
 ;; focus.
@@ -141,8 +142,8 @@ DIMMED is what it returned."
 ;;;###autoload
 (defun blinker-string (string)
   "Return a copy of STRING that blinks: dimmed while `blinker-dimmed-p'.
-Build the text anew on each redisplay, or insert it in a buffer and call
-`blinker-update-buffer' on each blink."
+Build the text anew on each redisplay, or insert it in a buffer: each
+blink updates the buffers of visible windows."
   (let ((string (copy-sequence string))
         (end (length string)))
     ;; The mark is t, or while dimmed what `blinker--dim' returned.
@@ -155,7 +156,8 @@ Build the text anew on each redisplay, or insert it in a buffer and call
 ;;;###autoload
 (defun blinker-update-buffer (buffer)
   "Dim or restore the text of `blinker-string' in BUFFER.
-This does not redraw the buffer.  For the function of `blinker-start'."
+This does not redraw the buffer.  Each blink does this for the
+buffers of visible windows."
   (with-current-buffer buffer
     (save-excursion
       (goto-char (point-min))
@@ -173,6 +175,20 @@ This does not redraw the buffer.  For the function of `blinker-start'."
                      (put-text-property start end 'blinker t))))))))))
 
 
+(defvar blinker--dimmed-buffers nil
+  "Buffers dimmed by a blink and not restored since.")
+
+(defun blinker--update-windows ()
+  "Dim or restore the blinking text of the buffers of visible windows."
+  ;; PERF: Only visible buffers: a few microseconds each.
+  (let ((buffers (seq-uniq (mapcar #'window-buffer
+                                   (window-list-1 nil 'nomini 'visible)))))
+    (mapc #'blinker-update-buffer buffers)
+    (setq blinker--dimmed-buffers
+          (if blinker--dimmed
+              (seq-union blinker--dimmed-buffers buffers)
+            (seq-difference blinker--dimmed-buffers buffers)))))
+
 (defun blinker--run ()
   "Call `blinker--functions' and drop those that return nil.
 Return the rest."
@@ -193,6 +209,10 @@ Return the rest."
     (setq blinker--timer nil))
   (when blinker--dimmed
     (setq blinker--dimmed nil)
+    ;; Also restore buffers hidden since: else they stay dimmed.
+    (mapc #'blinker-update-buffer
+          (seq-filter #'buffer-live-p blinker--dimmed-buffers))
+    (setq blinker--dimmed-buffers nil)
     (blinker--run))
   (unless blinker--functions
     (remove-function after-focus-change-function #'blinker--focus-change)))
@@ -200,6 +220,7 @@ Return the rest."
 (defun blinker--blink ()
   "Dim or restore blinking text; stop if there is none."
   (setq blinker--dimmed (not blinker--dimmed))
+  (blinker--update-windows)
   (unless (blinker--run)
     (blinker--stop)))
 
