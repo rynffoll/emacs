@@ -45,7 +45,7 @@
   :group 'tools)
 
 (defcustom dothttp-curl-executable "curl"
-  "Path to curl executable."
+  "Name of the curl program."
   :type 'string)
 
 (defcustom dothttp-timeout 30
@@ -590,9 +590,8 @@ Priority: global > env > dynamic."
          (args '()))
     (push "-s" args)
     (push "-i" args)
-    (unless (string= method "GET")
-      (push "-X" args)
-      (push method args))
+    (push "-X" args)
+    (push method args)
     (unless no-redirect
       (push "-L" args))
     (push "-m" args)
@@ -600,8 +599,9 @@ Priority: global > env > dynamic."
     (dolist (header headers)
       (push "-H" args)
       (push (format "%s: %s" (car header) (cdr header)) args))
+    ;; Not -d: it reads a body that starts with @ as a file name.
     (when body
-      (push "-d" args)
+      (push "--data-raw" args)
       (push body args))
     (push url args)
     (nreverse args)))
@@ -622,22 +622,27 @@ Priority: global > env > dynamic."
       (setq pos (match-end 0)))
     status))
 
-(defun dothttp--extract-content-type (output)
-  "Extract Content-Type from HTTP response OUTPUT."
-  (let ((case-fold-search t))
-    (when (string-match "^content-type:\\s-*\\([^\n;]+\\)" output)
-      (string-trim (downcase (match-string 1 output))))))
+(defun dothttp--extract-content-type (headers)
+  "Return the Content-Type of the last response in HEADERS, or nil."
+  (when headers
+    (let ((case-fold-search t)
+          (block (car (last (split-string headers "\r?\n\r?\n")))))
+      (when (string-match "^content-type:\\s-*\\([^\n;]+\\)" block)
+        (string-trim (downcase (match-string 1 block)))))))
 
 (defun dothttp--split-response (output)
-  "Split HTTP response OUTPUT into (HEADERS . BODY)."
-  (let ((pos 0) header-end body-start)
-    (while (string-match "\r?\n\r?\n" output pos)
-      (setq header-end (match-beginning 0))
-      (setq body-start (match-end 0))
-      (setq pos body-start))
-    (if body-start
+  "Split HTTP response OUTPUT into (HEADERS . BODY).
+HEADERS has the header blocks of all responses, including redirects."
+  (let ((pos 0) header-end)
+    ;; The body can contain blank lines: stop at the first block that
+    ;; does not start with "HTTP/".
+    (while (and (eq t (compare-strings "HTTP/" nil nil output pos (+ pos 5)))
+                (string-match "\r?\n\r?\n" output pos))
+      (setq header-end (match-beginning 0)
+            pos (match-end 0)))
+    (if header-end
         (cons (substring output 0 header-end)
-              (substring output body-start))
+              (substring output pos))
       (cons nil output))))
 
 (defun dothttp--response-mode (content-type action raw-p exit-code)
@@ -682,7 +687,7 @@ CONTENT-TYPE, ACTION, RAW-P, EXIT-CODE control selection."
          (split (if raw-p (cons nil output) (dothttp--split-response output)))
          (headers (car split))
          (body (cdr split))
-         (content-type (unless raw-p (dothttp--extract-content-type output)))
+         (content-type (unless raw-p (dothttp--extract-content-type headers)))
          (action (alist-get 'action (plist-get req :meta)))
          (mode (dothttp--response-mode content-type action raw-p exit-code))
          (buf (get-buffer-create (plist-get req :response-buffer))))
