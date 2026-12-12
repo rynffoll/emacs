@@ -335,8 +335,8 @@ For mode hooks of buffers that do not show point."
   :if +with-evil
   :unless (display-graphic-p)
   :init
-  (setq etcc-use-color t)
-  (setq etcc-use-blink nil)
+  (setq evil-terminal-cursor-changer-use-color t)
+  (setq evil-terminal-cursor-changer-use-blink nil)
   :hook
   (after-init-hook . evil-terminal-cursor-changer-activate))
 
@@ -2538,18 +2538,12 @@ Covers both working-tree faces and reference-revision faces."
 (use-package copilot
   :general
   (copilot-completion-map
-   "<tab>"   'copilot-accept-completion
-   "TAB"     'copilot-accept-completion
-   "C-<tab>" 'copilot-accept-completion-by-word
-   "C-TAB"   'copilot-accept-completion-by-word
-   "C-j"     'copilot-next-completion
-   "C-k"     'copilot-previous-completion
-   "C-n"     'copilot-next-completion
-   "C-p"     'copilot-previous-completion)
+   "C-j" 'copilot-next-completion
+   "C-k" 'copilot-previous-completion
+   "C-n" 'copilot-next-completion
+   "C-p" 'copilot-previous-completion)
   :init
   (setq copilot-indent-offset-warning-disable t)
-  (setq copilot-max-char 1000000)
-  (setq copilot-max-char-warning-disable t)
   :hook
   ;; (after-init-hook . global-copilot-mode)
   (prog-mode-hook . copilot-mode)
