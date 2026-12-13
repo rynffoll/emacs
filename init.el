@@ -1109,12 +1109,9 @@ Rebuild the header line: its summary blinks too."
 
 (use-package orderless
   :init
-  (setq completion-styles '(orderless))
-  (setq orderless-matching-styles '(orderless-literal
-                                    ;; orderless-flex
-                                    orderless-prefixes
-                                    orderless-regexp))
-  (setq completion-category-overrides '((file (styles . (partial-completion))))))
+  (setq completion-styles '(orderless basic))
+  (setq completion-category-overrides '((file (styles . (partial-completion)))))
+  (setq completion-pcm-leading-wildcard t))
 
 (use-package corfu
   :general
