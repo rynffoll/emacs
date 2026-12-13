@@ -972,6 +972,7 @@ Related issues:
   :ensure nil
   :init
   (setq desktop-path `(,user-emacs-directory))
+  (setq desktop-load-locked-desktop 'check-pid)
   :config
   (dolist (mode '(git-commit-mode))
     (add-to-list 'desktop-modes-not-to-save mode)))
