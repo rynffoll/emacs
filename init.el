@@ -408,6 +408,11 @@ For mode hooks of buffers that do not show point."
   :hook
   (after-init-hook . ultra-scroll-mode))
 
+(use-package mouse
+  :ensure nil
+  :hook
+  (after-init-hook . context-menu-mode))
+
 (use-package ligature
   :if (display-graphic-p)
   :config
@@ -1010,27 +1015,13 @@ Rebuild the header line: its summary blinks too."
   (setq completion-ignore-case t)
   (setq read-buffer-completion-ignore-case t)
   (setq enable-recursive-minibuffers t)
-
-  ;; Emacs 30 and newer: Disable Ispell completion function.
-  ;; Try `cape-dict' as an alternative.
+  (setq tab-always-indent 'complete)
   (setq text-mode-ispell-word-completion nil)
-
-  ;; Hide commands in M-x which do not apply to the current mode.  Corfu
-  ;; commands are hidden, since they are not used via M-x. This setting is
-  ;; useful beyond Corfu.
   (setq read-extended-command-predicate #'command-completion-default-include-p)
-
-  ;; Do not allow the cursor in the minibuffer prompt
   (setq minibuffer-prompt-properties
         '(read-only t cursor-intangible t face minibuffer-prompt))
   :hook
   (minibuffer-setup-hook . cursor-intangible-mode))
-
-(use-package mouse
-  :ensure nil
-  :if (display-graphic-p)
-  :hook
-  (after-init-hook . context-menu-mode))
 
 (use-package nerd-icons-completion
   :if +with-icons
@@ -1126,52 +1117,40 @@ Rebuild the header line: its summary blinks too."
 (use-package corfu-echo
   :ensure corfu
   :hook
-  (corfu-mode-hook . corfu-echo-mode))
-
-(use-package corfu-info
-  :ensure corfu
-  :unless (display-graphic-p)
-  :after corfu
-  :general
-  (corfu-map
-   "C-h" 'corfu-info-documentation))
+  (after-init-hook . corfu-echo-mode))
 
 (use-package corfu-popupinfo
   :ensure corfu
-  :if (display-graphic-p)
-  :general
-  (corfu-map
-   "C-h" 'corfu-popupinfo-documentation)
   :init
   (setq corfu-popupinfo-delay nil)
   :hook
-  (corfu-mode-hook . corfu-popupinfo-mode))
+  (after-init-hook . corfu-popupinfo-mode))
 
 (use-package corfu-history
   :ensure corfu
   :hook
-  (corfu-mode-hook . corfu-history-mode))
+  (after-init-hook . corfu-history-mode))
 
 (use-package corfu-mouse
   :ensure corfu
-  :if (display-graphic-p)
   :hook
-  (corfu-mode-hook . corfu-mouse-mode))
+  (after-init-hook . corfu-mouse-mode))
 
 (use-package kind-icon
   :unless +with-icons
   :after corfu
   :demand
   :preface
-  (defun +kind-icon-reset-cache (theme)
-    (call-interactively 'kind-icon-reset-cache))
+  (defun +kind-icon-reset-cache (_theme)
+    (kind-icon-reset-cache))
   :init
   (setq kind-icon-default-face 'corfu-default)
   (setq kind-icon-blend-background t)
   (setq kind-icon-use-icons nil)
   :config
   (add-to-list 'corfu-margin-formatters #'kind-icon-margin-formatter)
-  (advice-add #'disable-theme :before #'+kind-icon-reset-cache))
+  :hook
+  (enable-theme-functions . +kind-icon-reset-cache))
 
 (use-package nerd-icons-corfu
   :if +with-icons
@@ -1183,10 +1162,6 @@ Rebuild the header line: its summary blinks too."
   :general
   ("C-c p" 'cape-prefix-map)
   :hook
-  ;; Add to the global default value of `completion-at-point-functions' which is
-  ;; used by `completion-at-point'.  The order of the functions matters, the
-  ;; first function returning a result wins.  Note that the list of buffer-local
-  ;; completion functions takes precedence over the global list.
   (completion-at-point-functions . cape-dabbrev)
   (completion-at-point-functions . cape-file)
   (completion-at-point-functions . cape-elisp-block))
@@ -1208,21 +1183,17 @@ Rebuild the header line: its summary blinks too."
 
 (use-package tempel
   :preface
-  (defun tempel-setup-capf ()
-    ;; Add the Tempel Capf to `completion-at-point-functions'.  `tempel-expand'
-    ;; only triggers on exact matches. We add `tempel-expand' *before* the main
-    ;; programming mode Capf, such that it will be tried first.
+  (defun +tempel-setup-capf ()
     (setq-local completion-at-point-functions
                 (cons #'tempel-expand completion-at-point-functions)))
   :general
+  ("M-+" 'tempel-complete)
   (tempel-map
    "TAB" 'tempel-next)
   :hook
-  (conf-mode-hook . tempel-setup-capf)
-  (prog-mode-hook . tempel-setup-capf)
-  (text-mode-hook . tempel-setup-capf)
-  ;; Optionally make the Tempel templates available to Abbrev,
-  ;; either locally or globally. `expand-abbrev' is bound to C-x '.
+  (conf-mode-hook . +tempel-setup-capf)
+  (prog-mode-hook . +tempel-setup-capf)
+  (text-mode-hook . +tempel-setup-capf)
   (after-init-hook . global-tempel-abbrev-mode))
 
 (use-package tempel-collection)
