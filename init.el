@@ -2491,6 +2491,7 @@ Covers both working-tree faces and reference-revision faces."
   ;; (setq claude-code-ide-switch-tab-on-ediff nil) ;; it doesn't work (the same tab names)
   (setq claude-code-ide-use-ide-diff nil) ;; it's not useful in my config, switch back doesn't work
   (setq claude-code-ide-share-opened-file nil)
+  (add-to-list 'project-switch-commands '(claude-code-ide-menu "Claude Code") t)
   :config
   (claude-code-ide-emacs-tools-setup)
   (with-eval-after-load 'consult
