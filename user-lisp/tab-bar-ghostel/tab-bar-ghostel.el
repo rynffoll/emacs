@@ -27,8 +27,8 @@
 ;; program reports, e.g. an agent working, blocked on a prompt or done,
 ;; shows on the terminal's tab.  The status is that of the terminal's
 ;; most urgent record, see `tab-bar-ghostel-statuses'; its message is
-;; the record's text with the kind or progress.  Ghostel drops records
-;; by itself, see `ghostel-status-auto-acknowledge'.
+;; the record's text with the kind or progress.  Ghostel acknowledges
+;; records by itself, see `ghostel-status-auto-acknowledge'.
 
 ;;; Code:
 

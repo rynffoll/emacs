@@ -22,9 +22,8 @@ The message is the record's =msg=, else its =title=, after the =kind= of a =bloc
 one, e.g. =permission: Bash?= or =42% Build=; a =done= record
 has none.
 
-Ghostel drops records by itself: =done= and =error= per
-=ghostel-status-auto-acknowledge=, =working= and =blocked= at the next
-prompt or process exit, all of them with the buffer.
+Ghostel removes records by itself, see =ghostel-status-auto-acknowledge=.
+The tab shows only the statuses in =tab-bar-ghostel-statuses=.
 
 * Configuration
 
