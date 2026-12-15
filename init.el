@@ -708,19 +708,17 @@ Related issues:
   (setq tab-bar-separator "")
   (setq tab-bar-auto-width nil)
   (setq tab-bar-tab-name-format-functions
-        '(tab-bar-project-tab-name-format-group
-          tab-bar-tab-name-format-truncated
-          ;; After truncation: indicators are never cut.
-          tab-bar-status-tab-name-format
-          tab-bar-tab-name-format-hints
-          tab-bar-tree-tab-name-format-marker
-          tab-bar-tab-name-format-close-button
-          ;; Color bar after padding: at the tab's edge.  Both before
-          ;; face: the tab face covers them.
-          tab-bar-theme-tab-name-format-padding
-          tab-bar-color-bar-tab-name-format
-          tab-bar-tab-name-format-face
-          tab-bar-tab-name-format-mouse-face))
+        '(tab-bar-project-tab-name-format-group ; remove the group name (emacs -> main, emacs_PROJ-1 -> PROJ-1)
+          tab-bar-tab-name-format-truncated     ; truncate a long tab name, see `tab-bar-tab-name-truncated-max'
+          tab-bar-status-tab-name-format        ; add the status indicators after the tab name
+          tab-bar-tree-tab-name-format-hints    ; show the tab hints, see `tab-bar-tab-hints'
+          tab-bar-tree-tab-name-format-marker   ; show › or ⌵ in the tree, see `tab-bar-tree-fold-markers'
+          tab-bar-tab-name-format-close-button  ; show the close button, see `tab-bar-close-button-show'
+          tab-bar-theme-tab-name-format-padding ; add the padding, see `tab-bar-theme-tab-name-padding'
+          tab-bar-color-bar-tab-name-format     ; add the color bar before the tab name
+          tab-bar-tab-name-format-face          ; apply the tab face, see `tab-bar-tab-face-function'
+          tab-bar-tab-name-format-mouse-face    ; apply the `mouse-face', see `tab-bar-tab-highlight'
+          ))
   :hook
   (after-init-hook . tab-bar-mode)
   (after-init-hook . tab-bar-history-mode))
@@ -759,7 +757,8 @@ Related issues:
   (setq tab-bar-theme-tab-inactive-blend 0.8)
   (setq tab-bar-theme-tab-group-background-shift -0.06)
   (setq tab-bar-theme-tab-group-format-functions
-        '(tab-bar-status-tab-group-format
+        '(tab-bar-tree-tab-group-format-hints
+          tab-bar-status-tab-group-format
           tab-bar-theme-tab-group-format-padding
           tab-bar-theme-tab-group-format-fold
           tab-bar-color-bar-tab-group-format

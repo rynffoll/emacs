@@ -1247,63 +1247,18 @@ Related issues:
 
 * Tabs
 
-Core =tab-bar= builds the labels; the local packages plug into its
-format functions, and =tab-bar-tree= shows the same labels in a side
-window instead of the tab bar.
+Core =tab-bar= makes the tab labels.  The local packages give
+functions that format the labels.  =tab-bar-tree= shows the same labels
+in a side window and hides the tab bar.
 
-#+begin_example
-┌───────────────────────────────┐
-│ ≡ │ tabs            ●¹ ●¹ ⚑¹  │ ← header      tab-bar-tree-header-format, ●¹ ●¹ ⚑¹ tab-bar-status
-├───────────────────────────────┤
-│▏1 *scratch*                   │ ← tab
-│▏⌵ emacs                       │ ← group       tab-bar-theme pipeline
-│   ▌2 emacs                    │ ← current tab
-│      Reading files            │ ← message     tab-bar-status, from tab-bar-ghostel
-│   ▏3 *Proced* ⚑               │ ← tab, flagged by hand
-│▏› 4 dotfiles ●¹ ●¹            │ ← group, folded
-└───────────────────────────────┘
-#+end_example
+[[file:images/tab-bar.svg]]
 
-Labels close up:
+=tab-bar-theme= gives each tab the color of its project root and each
+group the color of its name.  =tab-bar-color-bar= uses the tab color
+for the bar of the current tab.
 
-#+begin_example
-▏3 *Proced* ⚑
-│└┬───────┘ └ tab-bar-status, a mark: a status set by hand
-│ └ hint and name, core; color tab-bar-theme
-└ tab-bar-color-bar
-
-▏› 4 dotfiles ●¹ ●¹
-││ └─┬──────┘ │  └ tab-bar-status, tabs in the group with status done, face success
-││   │        └ tab-bar-status, tabs in the group with status blocked, face warning
-││   └ hint of the first tab and name, core
-│└ tab-bar-theme, fold marker
-└ tab-bar-color-bar
-#+end_example
-
-| Package           | Does                                                 | Wired through                                    |
-|-------------------+------------------------------------------------------+--------------------------------------------------|
-| tab-bar-project   | a tab per project, grouped by repo                   | =tab-bar-project-group-function=                 |
-| tab-bar-theme     | colors, padding, group label                         | =tab-bar-theme-tab-group-format-functions=       |
-| tab-bar-color-bar | bar at a tab's edge                                  | =tab-bar-tab-name-format-functions=              |
-| tab-bar-tree      | tabs as a tree in a side window                      | =tab-bar-tree-header-format=                     |
-| tab-bar-status    | buffer status on tabs: indicators, messages, summary | format functions, =global-mode-string=, the tree |
-| tab-bar-ghostel   | terminal program status, a backend                   | =tab-bar-status-functions=                       |
-
-Colors are keyed by =tab-bar-project-root=; the color bar takes its
-color from =tab-bar-theme=.  The tree re-renders on
-=tab-bar-status-change-hook=.
-
-=tab-bar-status= keeps no status of its own: it asks its backends for
-the status of every buffer and shows it on the buffer's project tab.  A
-backend calls =tab-bar-status-update= on a change, and the next display
-asks again, once for all tabs.  Only marks, statuses set by hand such
-as the flag ⚑, are kept, in a tab parameter.
-
-#+begin_example
- ghostel terminal ── OSC 7501 ──► ghostel-program-status ◄── tab-bar-ghostel ◄── tab-bar-status ─┬─► indicators on the tab ●
-                                  records, dropped                most urgent      asks after each ├─► summary, group counts
-                                  by ghostel                      record           update          └─► tab-bar-tree messages
-#+end_example
+The statuses come from the backends of =tab-bar-status=, see
+[[file:user-lisp/tab-bar-status/README.org][its README]].
 
 ** tab-bar
 #+begin_src emacs-lisp
@@ -1350,19 +1305,17 @@ as the flag ⚑, are kept, in a tab parameter.
   (setq tab-bar-separator "")
   (setq tab-bar-auto-width nil)
   (setq tab-bar-tab-name-format-functions
-        '(tab-bar-project-tab-name-format-group
-          tab-bar-tab-name-format-truncated
-          ;; After truncation: indicators are never cut.
-          tab-bar-status-tab-name-format
-          tab-bar-tab-name-format-hints
-          tab-bar-tree-tab-name-format-marker
-          tab-bar-tab-name-format-close-button
-          ;; Color bar after padding: at the tab's edge.  Both before
-          ;; face: the tab face covers them.
-          tab-bar-theme-tab-name-format-padding
-          tab-bar-color-bar-tab-name-format
-          tab-bar-tab-name-format-face
-          tab-bar-tab-name-format-mouse-face))
+        '(tab-bar-project-tab-name-format-group ; remove the group name (emacs -> main, emacs_PROJ-1 -> PROJ-1)
+          tab-bar-tab-name-format-truncated     ; truncate a long tab name, see `tab-bar-tab-name-truncated-max'
+          tab-bar-status-tab-name-format        ; add the status indicators after the tab name
+          tab-bar-tree-tab-name-format-hints    ; show the tab hints, see `tab-bar-tab-hints'
+          tab-bar-tree-tab-name-format-marker   ; show › or ⌵ in the tree, see `tab-bar-tree-fold-markers'
+          tab-bar-tab-name-format-close-button  ; show the close button, see `tab-bar-close-button-show'
+          tab-bar-theme-tab-name-format-padding ; add the padding, see `tab-bar-theme-tab-name-padding'
+          tab-bar-color-bar-tab-name-format     ; add the color bar before the tab name
+          tab-bar-tab-name-format-face          ; apply the tab face, see `tab-bar-tab-face-function'
+          tab-bar-tab-name-format-mouse-face    ; apply the `mouse-face', see `tab-bar-tab-highlight'
+          ))
   :hook
   (after-init-hook . tab-bar-mode)
   (after-init-hook . tab-bar-history-mode))
@@ -1413,7 +1366,8 @@ as the flag ⚑, are kept, in a tab parameter.
   (setq tab-bar-theme-tab-inactive-blend 0.8)
   (setq tab-bar-theme-tab-group-background-shift -0.06)
   (setq tab-bar-theme-tab-group-format-functions
-        '(tab-bar-status-tab-group-format
+        '(tab-bar-tree-tab-group-format-hints
+          tab-bar-status-tab-group-format
           tab-bar-theme-tab-group-format-padding
           tab-bar-theme-tab-group-format-fold
           tab-bar-color-bar-tab-group-format

@@ -116,8 +116,11 @@ For a second session in a project, e.g. \"emacs:test\"."
 SIZE is the size of FILE in bytes."
   (let (entries)
     (with-temp-buffer
-      (insert-file-contents file nil
-                            (max 0 (- size tab-bar-tree-agents-claude--tail-bytes)) size)
+      ;; Read bytes: the tail can start inside a character.
+      ;; `json-parse-buffer' decodes UTF-8.
+      (set-buffer-multibyte nil)
+      (insert-file-contents-literally
+       file nil (max 0 (- size tab-bar-tree-agents-claude--tail-bytes)) size)
       (goto-char (point-min))
       ;; Skip the first line: the tail can start in it.
       (when (> size tab-bar-tree-agents-claude--tail-bytes)

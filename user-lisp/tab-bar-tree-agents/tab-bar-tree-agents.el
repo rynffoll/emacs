@@ -246,11 +246,6 @@ COLUMNS is a plist of the :branch and :model widths."
 
 ;;; Lines
 
-(defun tab-bar-tree-agents--text-width (string)
-  "Return the width of STRING in pixels, in the face `tab-bar-tree-node'.
-Measure it in the current buffer, with its face remapping."
-  (tab-bar-tree-string-width (propertize string 'face 'tab-bar-tree-node)))
-
 (defun tab-bar-tree-agents--message (row)
   "Return the message of ROW.
 Without a message, return the session title in italics, else the last
@@ -399,30 +394,26 @@ The color is that of `tab-bar-tree-agents-tab-color-function'."
   "Return the x in pixels of the status column.
 The column is after the widest label of a tab with one line, and after
 the widest session name under a tab."
-  (let (widths)
+  (let ((indentation (tab-bar-tree-indentation))
+        widths)
     (seq-do-indexed
      (lambda (tab index)
        (let* ((i (1+ index))
               (rows (tab-bar-tree-agents--tab-rows i))
-              (group (funcall tab-bar-tab-group-function tab))
-              (indent (make-string (if group tab-bar-tree-indent 0) ?\s)))
+              (group (funcall tab-bar-tab-group-function tab)))
          (when (and rows (tab-bar-tree-group-open-p group))
-           (let ((label (tab-bar-tree-agents--tab-label tab i rows)))
+           (let* ((label (tab-bar-tree-agents--tab-label tab i rows))
+                  (line (if group (concat indentation label) label)))
              (if (or (length= rows 1) (not (tab-bar-tree-tab-open-p i)))
-                 (push (tab-bar-tree-string-width (concat indent label))
-                       widths)
-               (let ((x (tab-bar-tree-child-x indent label)))
+                 (push (string-pixel-width line (current-buffer)) widths)
+               (let ((x (tab-bar-tree-child-x line)))
                  (dolist (row rows)
-                   ;; Measure the name as the tree draws it:
-                   ;; `tab-bar-tree-node' under its own face.
-                   (let ((name (tab-bar-tree-agents--format-session-name row)))
-                     (add-face-text-property 0 (length name)
-                                             'tab-bar-tree-node t name)
-                     (push (+ x (tab-bar-tree-string-width name))
-                           widths)))))))))
+                   (push (+ x (tab-bar-tree-node-text-width
+                               (tab-bar-tree-agents--format-session-name row)))
+                         widths))))))))
      (funcall tab-bar-tabs-function))
     (+ (apply #'max 0 widths)
-       (tab-bar-tree-agents--text-width "  "))))
+       (tab-bar-tree-node-text-width "  "))))
 
 (defun tab-bar-tree-agents--layout ()
   "Return the column positions of the lines, as a plist.
@@ -436,21 +427,21 @@ columns; :widths is the `tab-bar-tree-agents--right-column-widths'."
            ;; Not `window-body-width': count columns in the remapped font.
            (width (max 60 (window-max-chars-per-line window)))
            (status-x (tab-bar-tree-agents--status-x))
-           (message-x (+ status-x (tab-bar-tree-agents--text-width "● ")))
+           (message-x (+ status-x (tab-bar-tree-node-text-width "● ")))
            (end (- (window-body-width window t)
                    ;; All rows are as wide: measure the first one.  Add
                    ;; one column before them.
                    (if rows
-                       (+ (tab-bar-tree-agents--text-width
+                       (+ (tab-bar-tree-node-text-width
                            (tab-bar-tree-agents--format-right-columns
                             (plist-get (car rows) :data) widths))
                           (frame-char-width))
                      0))))
-      (list :time (- status-x (tab-bar-tree-agents--text-width "00:00:00  "))
+      (list :time (- status-x (tab-bar-tree-node-text-width "00:00:00  "))
             :status status-x
             :message message-x
             :end end
-            :columns (max 8 (/ (- end message-x) (tab-bar-tree-agents--text-width "x")))
+            :columns (max 8 (/ (- end message-x) (tab-bar-tree-node-text-width "x")))
             ;; Name column, tool, separators: 2 + indicator 1 + 1 + 1.
             :label (max 8 (- width (min 32 (max 20 (/ width 4)))
                              tab-bar-tree-agents--tool-width 5))

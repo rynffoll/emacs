@@ -53,11 +53,6 @@ is not created on a frame narrower than twice that width."
   :type 'alist
   :group 'tab-bar-tree)
 
-(defcustom tab-bar-tree-indent 3
-  "Indentation of a grouped tab, in columns."
-  :type 'natnum
-  :group 'tab-bar-tree)
-
 (defcustom tab-bar-tree-tab-background nil
   "Non-nil means labels keep the background of their faces.
 If nil, labels use the default background and the current tab is
@@ -90,7 +85,7 @@ a list of nodes.  A node is a plist, or a string for (:label STRING):
 Instead of a list, it can return (:children NODES :folded FOLDED).
 FOLDED non-nil folds the tab by default.  Put
 `tab-bar-tree-tab-name-format-marker' in
-`tab-bar-tab-name-format-functions' to place the tab's fold marker.
+`tab-bar-tab-name-format-functions' to show the tab's fold marker.
 Call `tab-bar-tree-update' when the nodes change."
   :type '(choice (const :tag "None" nil) function)
   :group 'tab-bar-tree)
@@ -186,16 +181,16 @@ Folding and `tab-bar-tree-refresh' call it.")
 (defconst tab-bar-tree-fold-markers '("› " . "⌵ ")
   "Fold markers of tabs and nodes: (FOLDED . OPEN).")
 
+;; PERF: No text properties: they slow down the next formatters.
 (defconst tab-bar-tree--no-marker
   (make-string (string-width (car tab-bar-tree-fold-markers)) ?\s)
-  "Blank as wide as a fold marker, for nodes that do not fold.")
-
-(defvar-local tab-bar-tree--widths nil
-  "Hash table of string widths in the tree buffer.
-It maps a string to (STRING . PIXELS).")
+  "Blank as wide as a fold marker, for tabs that do not fold.")
 
 (defvar tab-bar-tree--nodes nil
-  "Vector of the nodes of the tabs shown, by number, while rendering.")
+  "Alist of tab numbers and (:children NODES :open OPEN), while rendering.")
+
+(defvar tab-bar-tree--hint-format nil
+  "Format string for padded tab numbers, while rendering, or nil.")
 
 (defvar tab-bar-tree-render-window nil
   "Window the tree buffer is rendered for, while rendering, or nil.
@@ -305,8 +300,7 @@ DEFAULT non-nil means KEY is folded unless toggled."
 (defun tab-bar-tree-tab-open-p (i)
   "Return non-nil if the nodes under the tab at number I are shown.
 Valid only while rendering."
-  (and tab-bar-tree--nodes
-       (plist-get (aref tab-bar-tree--nodes i) :open)))
+  (plist-get (alist-get i tab-bar-tree--nodes) :open))
 
 (defun tab-bar-tree--tab-key (tab)
   "Return the fold key of TAB."
@@ -328,10 +322,31 @@ node's parent."
 ;;;###autoload
 (defun tab-bar-tree-tab-name-format-marker (name _tab i)
   "Return NAME after the fold marker of the tab at number I, in a tree.
+A tab without nodes gets a blank as wide as the marker.
 For `tab-bar-tab-name-format-functions', after the hints."
-  (if-let* ((node (and tab-bar-tree--nodes (aref tab-bar-tree--nodes i)))
-            ((plist-get node :foldable)))
-      (concat (tab-bar-tree--marker (plist-get node :open)) name)
+  (if-let* ((node (alist-get i tab-bar-tree--nodes)))
+      (concat (if (plist-get node :children)
+                  (tab-bar-tree--marker (plist-get node :open))
+                tab-bar-tree--no-marker)
+              name)
+    name))
+
+;;;###autoload
+(defun tab-bar-tree-tab-name-format-hints (name tab i)
+  "Return NAME after the number I of TAB, if `tab-bar-tab-hints' is non-nil.
+In a tree, pad the number on the left to the width of the largest one.
+For `tab-bar-tab-name-format-functions', in place of
+`tab-bar-tab-name-format-hints'."
+  (if tab-bar-tree--hint-format
+      (concat (format tab-bar-tree--hint-format i) name)
+    (tab-bar-tab-name-format-hints name tab i)))
+
+;;;###autoload
+(defun tab-bar-tree-tab-group-format-hints (name _tab i &optional _current-p)
+  "Return NAME of a folded group after the padded number I, in a tree.
+For `tab-bar-theme-tab-group-format-functions', first."
+  (if tab-bar-tree--hint-format
+      (concat (format tab-bar-tree--hint-format i) name)
     name))
 
 (defun tab-bar-tree--marker (open)
@@ -348,83 +363,72 @@ That is the value of `tab-bar-tree-tab-nodes-function', in one form."
         items
       (list :children items))))
 
-(defun tab-bar-tree--marker-end (label)
-  "Return the position after the fold marker in LABEL, or nil if none."
-  (when-let* ((start (text-property-any 0 (length label) 'tab-bar-tree-marker t label)))
-    (next-single-property-change start 'tab-bar-tree-marker label (length label))))
-
-(defun tab-bar-tree-string-width (string)
-  "Return the width of STRING in pixels in the current tree buffer.
-The value is cached until the faces of the buffer change."
-  (let* ((table (or tab-bar-tree--widths
-                    (setq tab-bar-tree--widths (make-hash-table :test #'equal))))
-         (cached (gethash string table)))
-    (if (equal-including-properties (car cached) string)
-        (cdr cached)
-      ;; Labels with changing text fill the table: limit its size.
-      (when (> (hash-table-count table) 1000)
-        (clrhash table))
-      (let ((string (copy-sequence string)))
-        (cdr (puthash string (cons string (string-pixel-width string (current-buffer)))
-                      table))))))
-
 (defun tab-bar-tree-align-to (x)
   "Return a space that aligns the text after it to X pixels."
   (propertize " " 'display `(space :align-to (,x))))
 
-(defun tab-bar-tree--node-x (indent label)
-  "Return the x in pixels of the node lines under a tab line.
-INDENT and LABEL are those of the tab line.  The x is after the fold
-marker of LABEL."
-  (tab-bar-tree-string-width
-   (concat indent (substring label 0 (or (tab-bar-tree--marker-end label) 0)))))
-
-(defun tab-bar-tree-child-x (indent label)
-  "Return the x in pixels of the node text under a tab line.
-INDENT and LABEL are those of the tab line."
-  (+ (tab-bar-tree--node-x indent label) (tab-bar-tree--node-step)))
-
-(defvar tab-bar-tree--node-step nil
-  "Indentation of child nodes in pixels, cached while rendering.")
+(defun tab-bar-tree-node-text-width (string)
+  "Return the width of STRING in pixels, as the text of a node.
+The face `tab-bar-tree-node' is under the faces of STRING."
+  (let ((string (copy-sequence string)))
+    (add-face-text-property 0 (length string) 'tab-bar-tree-node t string)
+    (string-pixel-width string (current-buffer))))
 
 (defun tab-bar-tree--node-step ()
   "Return the indentation of child nodes in pixels: a marker's width."
-  (with-memoization tab-bar-tree--node-step
-    (string-pixel-width (propertize (car tab-bar-tree-fold-markers)
-                                    'face 'tab-bar-tree-node)
-                        (current-buffer))))
+  (tab-bar-tree-node-text-width (car tab-bar-tree-fold-markers)))
+
+(defun tab-bar-tree-indentation ()
+  "Return the indentation of a grouped tab: a space as wide as a fold marker."
+  (propertize (tab-bar-tree-align-to
+               (string-pixel-width (car tab-bar-tree-fold-markers)
+                                   (current-buffer)))
+              ;; For `tab-bar-tree--node-x'.
+              'tab-bar-tree-marker t))
+
+(defun tab-bar-tree--node-x (line)
+  "Return the x in pixels after the fold marker of tab line LINE.
+Without a marker, return the x after the indentation."
+  (string-pixel-width
+   (substring line 0 (or (previous-single-property-change
+                          (length line) 'tab-bar-tree-marker line)
+                         0))
+   (current-buffer)))
+
+(defun tab-bar-tree-child-x (line)
+  "Return the x in pixels of the node text under tab line LINE.
+LINE includes the indentation of a grouped tab."
+  (+ (tab-bar-tree--node-x line) (tab-bar-tree--node-step)))
 
 (defun tab-bar-tree--format-children (children x parent-key)
   "Return the lines of the nodes CHILDREN at X pixels, each after a newline.
 PARENT-KEY is the fold key of the lines of nodes that do not fold."
-  (mapconcat
-   (lambda (child)
-     (let* ((child (if (stringp child) (list :label child) child))
-            (label (plist-get child :label))
-            (children (plist-get child :children))
-            (action (plist-get child :action))
-            (fold-key (and (plist-get child :key) children
-                           (cons 'node (plist-get child :key))))
-            (open (and fold-key
-                       (not (tab-bar-tree-folded-p fold-key
-                                                   (plist-get child :folded)))))
-            (line (concat (tab-bar-tree-align-to x)
-                          (if fold-key
-                              (tab-bar-tree--marker open)
-                            tab-bar-tree--no-marker)
-                          (if (functionp label) (funcall label) label))))
-       (add-face-text-property 0 (length line) 'tab-bar-tree-node t line)
-       (add-text-properties 0 (length line)
-                            `( tab-bar-tree-fold ,(or fold-key parent-key)
-                               ,@(and action `( tab-bar-tree-action ,action
-                                                mouse-face highlight))
-                               ,@(plist-get child :properties))
-                            line)
-       (concat "\n" line
-               (when open
-                 (tab-bar-tree--format-children
-                  children (+ x (tab-bar-tree--node-step)) fold-key)))))
-   children))
+  (let ((text-x (+ x (tab-bar-tree--node-step))))
+    (mapconcat
+     (lambda (child)
+       (let* ((child (if (stringp child) (list :label child) child))
+              (label (plist-get child :label))
+              (children (plist-get child :children))
+              (action (plist-get child :action))
+              (fold-key (and (plist-get child :key) children
+                             (cons 'node (plist-get child :key))))
+              (open (and fold-key
+                         (not (tab-bar-tree-folded-p fold-key
+                                                     (plist-get child :folded)))))
+              (line (concat (tab-bar-tree-align-to (if fold-key x text-x))
+                            (and fold-key (tab-bar-tree--marker open))
+                            (if (functionp label) (funcall label) label))))
+         (add-face-text-property 0 (length line) 'tab-bar-tree-node t line)
+         (add-text-properties 0 (length line)
+                              `( tab-bar-tree-fold ,(or fold-key parent-key)
+                                 ,@(and action `( tab-bar-tree-action ,action
+                                                  mouse-face highlight))
+                                 ,@(plist-get child :properties))
+                              line)
+         (concat "\n" line
+                 (when open
+                   (tab-bar-tree--format-children children text-x fold-key)))))
+     children)))
 
 (defun tab-bar-tree-group-open-p (group)
   "Return non-nil if GROUP, a group name or nil, shows its tabs."
@@ -435,7 +439,10 @@ PARENT-KEY is the fold key of the lines of nodes that do not fold."
 Pass CURRENT-P to `tab-bar-tab-group-format-function' directly, and
 OPEN-P as the value of `tab-bar-show-inactive-group-tabs', which it
 reads."
-  (let ((tab-bar-show-inactive-group-tabs open-p))
+  (let ((tab-bar-show-inactive-group-tabs open-p)
+        ;; `tab-bar-tree-tab-group-format-hints' adds the number.
+        (tab-bar-tab-hints nil)
+        (tab-bar-tree--hint-format (and (not open-p) tab-bar-tree--hint-format)))
     (funcall tab-bar-tab-group-format-function tab i current-p)))
 
 (defun tab-bar-tree--line-id ()
@@ -552,31 +559,32 @@ Usable for display outside the side window too, e.g. in a child frame."
       ;; Remap first: labels, nodes and the header line are measured
       ;; with the buffer's faces.
       (tab-bar-tree--remap-faces)
-      (let* ((tab-bar-tree--nodes (and tab-bar-tree-tab-nodes-function
-                                       (make-vector (1+ (length tabs)) nil)))
+      (let* ((tab-bar-tree--nodes nil)
+             (tab-bar-tree--hint-format
+              (and tab-bar-tab-hints
+                   (format "%%%dd " (length (number-to-string (length tabs))))))
              ;; Also on an invisible frame, as for a popup.
              (tab-bar-tree-render-window (get-buffer-window buf t))
-             (tab-bar-tree--node-step nil)
+             (indentation (tab-bar-tree-indentation))
              (previous-group nil)
              (i 0)
              lines)
         ;; Before any label: a label may be built for another tab, e.g.
         ;; to measure it.
-        (when tab-bar-tree--nodes
+        (when tab-bar-tree-tab-nodes-function
           (seq-do-indexed
            (lambda (tab index)
              (when (tab-bar-tree-group-open-p
                     (funcall tab-bar-tab-group-function tab))
                (let* ((i (1+ index))
                       (node (tab-bar-tree--tab-node tab i))
-                      (foldable (and (plist-get node :children) t))
-                      (open (and foldable
+                      (children (plist-get node :children))
+                      (open (and children
                                  (not (tab-bar-tree-folded-p
                                        (tab-bar-tree--tab-key tab)
                                        (plist-get node :folded))))))
-                 (aset tab-bar-tree--nodes i
-                       (list :children (plist-get node :children)
-                             :foldable foldable :open open)))))
+                 (push (list i :children children :open open)
+                       tab-bar-tree--nodes))))
            tabs))
         (setq tab-bar-tree--tab-name (alist-get 'name tab))
         (dolist (tab tabs)
@@ -597,44 +605,33 @@ Usable for display outside the side window too, e.g. in a child frame."
                               "\n")
                       lines)))
             (when open-p
-              (let* ((indent (make-string (if group tab-bar-tree-indent 0)
-                                          ?\s))
-                     (node (and tab-bar-tree--nodes (aref tab-bar-tree--nodes i)))
-                     (open (plist-get node :open))
-                     (marker (and (plist-get node :foldable)
-                                  (tab-bar-tree--marker open)))
-                     (key (and marker (tab-bar-tree--tab-key tab)))
-                     (label (funcall tab-bar-tab-name-format-function tab i))
-                     (label (if (and marker
-                                     (not (tab-bar-tree--marker-end label)))
-                                ;; The name format did not place the marker.
-                                (concat marker label)
-                              label))
+              (let* ((node (alist-get i tab-bar-tree--nodes))
                      (children (plist-get node :children))
-                     (body
-                      (and open
-                           (tab-bar-tree--format-children
-                            ;; PERF: Measured only for nodes shown.
-                            children (tab-bar-tree--node-x indent label) key))))
-                ;; `tab-bar-tree' covers the indentation and nodes,
-                ;; so RET works there; `mouse-face' covers the label
-                ;; only.
-                (let* ((head (propertize (concat indent
-                                                 (propertize label
-                                                             'mouse-face 'highlight))
-                                         'tab-bar-tree-fold key))
-                       (line (concat (propertize (concat head body)
-                                                 'tab-bar-tree (cons 'tab i))
-                                     "\n")))
-                  (when-let* (((eq (car tab) 'current-tab))
-                              (fn tab-bar-tree-current-tab-background-function)
-                              (color (funcall fn tab i)))
-                    ;; Include the newline: the background extends to the window
-                         ;; edge.  It covers the label's own background.
-                    (add-face-text-property 0 (1+ (length head))
-                                            `(:background ,color :extend t)
-                                            nil line))
-                  (push line lines))))))
+                     (key (and children (tab-bar-tree--tab-key tab)))
+                     ;; `mouse-face' covers the label only.
+                     (label (propertize
+                             (funcall tab-bar-tab-name-format-function tab i)
+                             'mouse-face 'highlight))
+                     (head (propertize (if group (concat indentation label) label)
+                                       'tab-bar-tree-fold key))
+                     (body (and (plist-get node :open)
+                                (tab-bar-tree--format-children
+                                 ;; PERF: Measured only for nodes shown.
+                                 children (tab-bar-tree--node-x head) key)))
+                     ;; `tab-bar-tree' covers the indentation and nodes,
+                     ;; so RET works there.
+                     (line (concat (propertize (concat head body)
+                                               'tab-bar-tree (cons 'tab i))
+                                   "\n")))
+                (when-let* (((eq (car tab) 'current-tab))
+                            (fn tab-bar-tree-current-tab-background-function)
+                            (color (funcall fn tab i)))
+                  ;; Include the newline: the background extends to the window
+                  ;; edge.  It covers the label's own background.
+                  (add-face-text-property 0 (1+ (length head))
+                                          `(:background ,color :extend t)
+                                          nil line))
+                (push line lines)))))
         (tab-bar-tree--set-contents (apply #'concat (nreverse lines)))
         (setq tab-bar-tree--stale nil
               tab-bar-tree--rendered-width
@@ -729,8 +726,8 @@ is a minibuffer window, of the window the minibuffer was entered from."
     (when rest
       (tab-bar-tree--header-face rest))
     (setq tab-bar-tree--header-line
-          (list left (tab-bar-tree-string-width left)
-                rest (and rest (tab-bar-tree-string-width rest))))))
+          (list left (string-pixel-width left (current-buffer))
+                rest (and rest (string-pixel-width rest (current-buffer)))))))
 
 (defun tab-bar-tree--align-right (rest-width width)
   "Return a space aligning REST-WIDTH pixels to the right of WIDTH."
@@ -823,8 +820,6 @@ bar, also gets its background.  Label backgrounds follow
             tab-bar-tree--remap-key key
             ;; Its widths are of the old faces.
             tab-bar-tree--header-line nil)
-      (when tab-bar-tree--widths
-        (clrhash tab-bar-tree--widths))
       (when labels
         (dolist (face tab-bar-tree--faces)
           (push (face-remap-add-relative face :background labels)
