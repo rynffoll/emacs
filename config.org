@@ -249,7 +249,6 @@
   - [[#ssh][ssh]]
   - [[#protobuf][protobuf]]
   - [[#dockerfile][dockerfile]]
-  - [[#toml][toml]]
 - [[#tools][Tools]]
   - [[#editorconfig][editorconfig]]
   - [[#docker][docker]]
@@ -3306,7 +3305,7 @@ get https://github.com/status
   :ensure nil
   :init
   (setq treesit-font-lock-level 4)
-  (setq treesit-enabled-modes t))
+  (setopt treesit-enabled-modes t))
 #+end_src
 
 ** refactor
@@ -3576,14 +3575,6 @@ go install github.com/go-delve/delve/cmd/dlv@latest
 (use-package dockerfile-ts-mode
   :ensure nil
   :mode ("\\(?:Dockerfile\\(?:\\..*\\)?\\|\\.[Dd]ockerfile\\)\\'" . dockerfile-ts-mode))
-#+end_src
-
-** toml
-#+begin_src emacs-lisp
-(use-package toml-ts-mode
-  :ensure nil
-  :init
-  (add-to-list 'major-mode-remap-alist '(conf-toml-mode . toml-ts-mode)))
 #+end_src
 
 * Tools

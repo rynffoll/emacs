@@ -2142,7 +2142,7 @@ Covers both working-tree faces and reference-revision faces."
   :ensure nil
   :init
   (setq treesit-font-lock-level 4)
-  (setq treesit-enabled-modes t))
+  (setopt treesit-enabled-modes t))
 
 (use-package refactor
   :ensure nil
@@ -2327,11 +2327,6 @@ Covers both working-tree faces and reference-revision faces."
 (use-package dockerfile-ts-mode
   :ensure nil
   :mode ("\\(?:Dockerfile\\(?:\\..*\\)?\\|\\.[Dd]ockerfile\\)\\'" . dockerfile-ts-mode))
-
-(use-package toml-ts-mode
-  :ensure nil
-  :init
-  (add-to-list 'major-mode-remap-alist '(conf-toml-mode . toml-ts-mode)))
 
 (use-package editorconfig
   :ensure nil
