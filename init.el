@@ -2147,7 +2147,7 @@ Covers both working-tree faces and reference-revision faces."
 (use-package refactor
   :ensure nil
   :general
-  (+local-leader-def :keymaps 'prog-mode-map
+  (+local-leader-def :keymaps '(prog-mode-map eglot-mode-map)
     "a" 'refactor
     "R" 'refactor-rename))
 
@@ -2330,7 +2330,8 @@ Covers both working-tree faces and reference-revision faces."
 
 (use-package toml-ts-mode
   :ensure nil
-  :mode "\\.toml\\'")
+  :init
+  (add-to-list 'major-mode-remap-alist '(conf-toml-mode . toml-ts-mode)))
 
 (use-package editorconfig
   :ensure nil
@@ -2350,6 +2351,25 @@ Covers both working-tree faces and reference-revision faces."
     "e" '(ansible-vault-with-editor-edit :wk "edit")
     "E" '(ansible-vault-with-editor-encrypt :wk "encrypt")
     "D" '(ansible-vault-with-editor-decrypt :wk "decrypt")))
+
+(use-package mise-mode
+  :ensure nil
+  :hook
+  (mise-mode-hook . eglot-ensure)
+  :config
+  (with-eval-after-load 'eglot
+    (add-to-list 'eglot-server-programs
+                 `((mise-mode :language-id "toml") ,mise-program "lsp"))))
+
+(use-package mise-env
+  :ensure nil
+  :hook
+  (after-init-hook . mise-env-mode))
+
+(use-package mise-env-ghostel
+  :ensure nil
+  :hook
+  (ghostel-pre-spawn-hook . mise-env-ghostel))
 
 (use-package proced
   :ensure nil

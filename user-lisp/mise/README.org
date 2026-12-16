@@ -1,0 +1,128 @@
+#+title: mise
+#+author: Ruslan Kamashev
+
+Support for [[https://mise.jdx.dev][mise]].
+
+* Files
+
+| File                  | Contents                                      |
+|-----------------------+-----------------------------------------------|
+| =mise.el=             | Shared definitions                            |
+| =mise-mode.el=        | Major mode for mise config files              |
+| =mise-env.el=         | Environment of a project for its subprocesses |
+| =mise-env-ghostel.el= | The same for programs in ghostel terminals    |
+
+* mise-mode
+
+It is =toml-ts-mode= with a separate name.  Thus Eglot starts =mise lsp=
+only for mise files.
+
+The autoloads add the mode to =auto-mode-alist=.  Do not add an entry for
+all =.toml= files after them: it has priority.  To get =toml-ts-mode= for
+the other files, set =treesit-enabled-modes= with =setopt=.
+
+The mode needs the =toml= tree-sitter grammar, and =mise lsp= needs mise
+2026.10.18 or later.
+
+* mise-env
+
+=mise-env-mode= gives each subprocess the =[env]= variables of the
+directory it starts in, and each buffer those of its
+=default-directory=.  Thus =(getenv "TOKEN")= works in a project buffer.
+mise shims apply =[env]= only to the tools they run.  Other programs
+(=dlv= under dape, built binaries, =make=, =git=) need this mode.
+
+| Command           | Does                                |
+|-------------------+-------------------------------------|
+| =mise-env-reload= | read the variables again            |
+| =mise-trust=      | =mise trust= in =default-directory= |
+
+- *Advice*: =:around= on =make-process=, =call-process= and
+  =call-process-region=.  It uses the =default-directory= of the process,
+  so temporary buffers need no =inheritenv=.  It skips remote
+  directories.
+- *Variables*: those of =mise env --json-extended= without =tool=, except
+  =PATH=.  A variable is added only if the caller did not change it from
+  =(default-toplevel-value 'process-environment)=.
+- *Buffers*: =change-major-mode-after-body-hook= sets a buffer-local
+  =process-environment= before the mode hooks run.  The value is updated
+  when the buffer is selected in a window.  A local value from another
+  package or the user is kept.  ghostel, remote and internal buffers are
+  skipped.
+- *Cache*: one entry per directory.  =mise-env= watches the config files
+  of the directory and its parents, the global config, =source= files and
+  the trust state.  The entry is stale when one of them changes, appears
+  or disappears.
+- *Slow mise*: after =mise-env-sync-wait= seconds, the process starts
+  without the variables.  mise continues, and later processes get them.
+
+Other files (env files, =_.source= scripts, folders in =conf.d=) are
+watched only after they supply a variable.  Template inputs are not
+watched.  Use =mise-env-reload= after such a change.
+
+** ghostel
+
+ghostel starts local terminals in its native module, where the advice has
+no effect.  =mise-env-ghostel= adds the variables to the programs in
+terminals, for example Claude Code.  It skips interactive shells: =mise
+activate= updates the variables there.
+
+** Trust
+
+The global mise config must not set =env_file= or
+=trusted_config_paths=.  Otherwise a cloned repository can put
+variables such as =GIT_CONFIG_*=, =GIT_SSH_COMMAND= or
+=DYLD_INSERT_LIBRARIES= into every process.  Load =.env= with
+=[env] _.file = '.env'= in a trusted =mise.toml=.
+
+If a config is not trusted, =mise-env= asks about its directory: =yes=
+runs =mise trust=, =no= runs =mise trust --ignore=.  After =C-g=, the
+next process asks again.  To undo =no=, use =mise-trust=.  Processes
+that started before the answer do not get the variables.
+
+** Limits
+
+- =getenv= does not see the variables in temporary buffers.  Read them in
+  the project buffer first.
+- =getenv= does not see them in eshell, which has its own environment.
+  Programs started from eshell get them.
+- After an edit of a config file, =getenv= returns the old value until
+  the buffer is selected again.  New processes get the new value at once.
+- =setenv= of a new variable or of a mise variable in a project buffer
+  changes only that buffer.  =mise-env= then can stop updating it.
+- When a config file has changed, the switch to a buffer waits for mise.
+- =PATH= is not set, thus =executable-find= does not see mise tools
+  without the shims.
+- Long-lived processes (shell, LSP) get the variables at start only.
+
+** Cost
+
+A cache hit reads only the modification times of the watched files.  mise
+runs at the first buffer or process in a directory, and after a watched
+file changes.  When you turn the mode on or reload, mise runs once for
+each directory of the open buffers.
+
+* Configuration
+
+#+begin_src emacs-lisp
+(use-package mise-mode
+  :hook
+  (mise-mode-hook . eglot-ensure)
+  :config
+  (with-eval-after-load 'eglot
+    (add-to-list 'eglot-server-programs
+                 `((mise-mode :language-id "toml") ,mise-program "lsp"))))
+
+(use-package mise-env
+  :hook
+  (after-init-hook . mise-env-mode))
+
+(use-package mise-env-ghostel
+  :hook
+  (ghostel-pre-spawn-hook . mise-env-ghostel))
+#+end_src
+
+| Option               | Meaning                                 |
+|----------------------+-----------------------------------------|
+| =mise-env-sync-wait= | seconds a process waits for mise; =1=   |
+| =mise-env-timeout=   | seconds after which mise is killed; =5= |
