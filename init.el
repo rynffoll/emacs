@@ -561,6 +561,9 @@ For mode hooks of buffers that do not show point."
    ;; '(org-block-begin-line           ((t (:underline nil))))
    ;; '(org-block-end-line             ((t (:overline nil))))
    '(dape-breakpoint-face           ((t (:inherit error))))
+   `(diff-hl-insert                 ((((type graphic)) (:inverse-video t :foreground ,(face-background 'default)))))
+   `(diff-hl-delete                 ((((type graphic)) (:inverse-video t :foreground ,(face-background 'default)))))
+   `(diff-hl-change                 ((((type graphic)) (:inverse-video t :foreground ,(face-background 'default)))))
    ))
 
 (add-hook 'enable-theme-functions #'+custom-faces)
@@ -1806,29 +1809,10 @@ Advises `magit-diff-visit-directory'."
 
 (use-package diff-hl
   :preface
-  (defun +diff-hl-fringe-bmp-empty (_type _pos) 'diff-hl-bmp-empty)
   ;; https://github.com/dgutov/diff-hl/issues/116#issuecomment-1573253134
   (let* ((width 4)
          (bitmap (vector (1- (expt 2 width)))))
-    (define-fringe-bitmap '+diff-hl-bmp-thin bitmap 1 width '(top t)))
-  (defun +diff-hl-fringe-bmp-thin (_type _pos) '+diff-hl-bmp-thin)
-  (defun +diff-hl-update-faces (&optional _theme)
-    "Adapt diff-hl faces for fringe bitmap rendering.
-Fringe bitmaps use the face foreground color, not background.
-Move each face's background color to foreground and clear the
-background so our thin bitmap displays the indicator color correctly.
-Covers both working-tree faces and reference-revision faces."
-    (when (display-graphic-p)
-      (dolist (face '(diff-hl-insert
-                      diff-hl-delete
-                      diff-hl-change
-                      diff-hl-reference-insert
-                      diff-hl-reference-delete
-                      diff-hl-reference-change))
-        (when-let* ((bg (face-background face nil t)))
-          (set-face-foreground face bg) ;; fg -> bg
-          (set-face-background face nil) ;; bg -> nil (transparent)
-          ))))
+    (define-fringe-bitmap '+diff-hl-bmp-thin bitmap 1 8 '(top t)))
   :init
   (setq diff-hl-disable-on-remote t)
   (setq diff-hl-update-async 'thread)
@@ -1836,15 +1820,12 @@ Covers both working-tree faces and reference-revision faces."
   (setq diff-hl-margin-symbols-alist
         '((insert . " ") (delete . " ") (change . " ")
           (unknown . " ") (ignored . " ") (reference . " ")))
-  ;; (setq diff-hl-fringe-bmp-function #'+diff-hl-fringe-bmp-empty)
-  (setq diff-hl-fringe-bmp-function #'+diff-hl-fringe-bmp-thin)
   (setq diff-hl-fringe-flat-bmp '+diff-hl-bmp-thin)
+  (setq diff-hl-highlight-function #'diff-hl-highlight-on-fringe-flat)
   :hook
   (after-init-hook . global-diff-hl-mode)
   (after-init-hook . global-diff-hl-show-hunk-mouse-mode)
-  (magit-post-refresh-hook . diff-hl-magit-post-refresh)
-  (diff-hl-mode-hook . +diff-hl-update-faces)
-  (enable-theme-functions . +diff-hl-update-faces))
+  (magit-post-refresh-hook . diff-hl-magit-post-refresh))
 
 (use-package diff-hl-flydiff
   :disabled
@@ -1865,8 +1846,6 @@ Covers both working-tree faces and reference-revision faces."
       (diff-hl-dired-update)))
   :init
   (setq diff-hl-dired-extra-indicators nil)
-  ;; (setq diff-hl-dired-fringe-bmp-function #'+diff-hl-fringe-bmp-empty)
-  (setq diff-hl-dired-fringe-bmp-function #'+diff-hl-fringe-bmp-thin)
   :config
   ;; diff-hl overlays are zero-width (point, point) and survive `delete-region'
   ;; — they leak onto the next visible line. Remove them before subtree deletion.
@@ -1877,8 +1856,7 @@ Covers both working-tree faces and reference-revision faces."
         (diff-hl-remove-overlays (overlay-start ov) (overlay-end ov)))))
   :hook
   (dired-mode-hook . diff-hl-dired-mode-unless-remote)
-  (dired-subtree-after-insert-hook . +diff-hl-dired-update)
-  (diff-hl-dired-mode-hook . +diff-hl-update-faces))
+  (dired-subtree-after-insert-hook . +diff-hl-dired-update))
 
 (use-package git-link)
 
