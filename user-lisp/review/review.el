@@ -56,19 +56,14 @@
 
 (defconst review--dir
   (file-name-directory (or load-file-name buffer-file-name))
-  "Directory where review.el and its bundled template.org live.")
+  "Directory of review.el and template.org.")
 
 (defcustom review-send-message "@review.org\n"
-  "Message `review-send' hands to `review-send-function'.
-The default is a bare `@'-reference to the project's review.org (Claude
-Code opens the file, whose `* COMMENT' heading from
-`review-file-template' holds the instructions).  Adjust to suit your
-agent.
+  "Message that `review-send' gives to `review-send-function'.
+The default makes Claude Code open review.org.
 
-The trailing newline submits the prompt.  It must travel with the text
-as one string: a Return sent separately (after the text) is swallowed by
-Claude Code's `@'-mention file picker, leaving the prompt typed but not
-submitted."
+Keep the trailing newline in the string: it submits the prompt.  The
+file picker of Claude Code takes a Return sent after the text."
   :type 'string)
 
 (defcustom review-send-function nil
@@ -101,22 +96,22 @@ Set to \"rev: \" for a shorter tag, or \"\" to disable."
   "Base name of the per-project review file.")
 
 (defun review--root ()
-  "Project root (or `default-directory' outside a project) — review.org's dir."
+  "Return the project root, or `default-directory' outside a project."
   (or (ignore-errors (project-root (project-current))) default-directory))
 
 (defun review-file ()
-  "Path to the current project's review.org."
+  "Return the file name of the current project's review.org."
   (expand-file-name review-file-name (review--root)))
 
 (defun review--review-file-p (path)
-  "Non-nil when PATH is a review file, judged by its base name."
+  "Return non-nil if the base name of PATH is `review-file-name'."
   (and path (equal (file-name-nondirectory path) review-file-name)))
 
 
 ;;; org-capture template helpers
 
 (defun review--lang ()
-  "Src-block language from the buffer `org-capture' was invoked in."
+  "Return the source block language for the buffer being captured."
   (let* ((buf  (org-capture-get :original-buffer))
          (mode (if (buffer-live-p buf) (buffer-local-value 'major-mode buf) major-mode)))
     ;; python-ts-mode -> python, go-mode -> go, emacs-lisp-mode -> emacs-lisp
@@ -136,24 +131,21 @@ Dynamically bound by `review-note' around the capture; :base is
 review.org's directory, so the link is relative to where it is inserted.")
 
 (defun review--make-link (file line base)
-  "Org backlink to FILE at LINE, with FILE made relative to BASE."
+  "Return an Org link to FILE at LINE, relative to BASE."
   (format "[[file:%s::%d]]" (file-relative-name file base) line))
 
 (defun review--relativize-link (link)
-  "Rewrite the file path in LINK (\"[[file:PATH::…]]\") relative to review.org's dir."
+  "Make the file name in LINK relative to the directory of review.org."
   (let ((base (file-name-directory (review-file))))
-    ;; SUBEXP 1 rewrites just the path, so the surrounding "[[file:" and the
-    ;; "::LINE]]" tail are carried through untouched.
+    ;; Replace only group 1, the file name.
     (replace-regexp-in-string
      (rx "[[file:" (group (+? nonl)) (or "::" "]"))
      (lambda (m) (file-relative-name (expand-file-name (match-string 1 m)) base))
      link t t 1)))
 
 (defun review--link ()
-  "Single-line backlink: path relative to review.org's dir + line number.
-Outside `review-note' (e.g. the global `org-capture' menu)
-`review--here' is unset; fall back to the capture annotation (%a),
-also rewritten relative to review.org's directory."
+  "Return the link to the annotated line.
+Outside `review-note', use the annotation of `org-capture'."
   (let ((file (plist-get review--here :file))
         (line (plist-get review--here :line))
         (base (plist-get review--here :base)))
@@ -163,15 +155,9 @@ also rewritten relative to review.org's directory."
        (or (org-capture-get :annotation) "")))))
 
 (defcustom review-file-template nil
-  "Content inserted into a freshly created review.org.
-When nil, the bundled template.org is read on first use — only when a
-review.org is actually created, not at load time.  It carries the `-*-'
-cookie (buffer-local save/revert hooks that re-push notes to code
-buffers; whitelist them in `safe-local-variable-values'), the `#+TODO:'
-status keywords, and a `* COMMENT Agent instructions' heading — a real
-heading so it folds away, and \"COMMENT\" keeps `review--parse' (which
-only matches headlines with a file: link) and Org export from touching
-it.  Edit template.org before creating new review.org files, not after."
+  "Contents of a new review.org, or nil for the bundled template.org.
+The `-*-' line of the template sets save and revert hooks; add them to
+`safe-local-variable-values'."
   :type '(choice (const :tag "Bundled template.org" nil) string))
 
 (defun review--template ()
@@ -191,7 +177,7 @@ Insert the template, activate its `#+TODO:' keywords, and apply the
     (hack-local-variables)))             ; apply the -*- save/revert hooks
 
 (defun review--goto-review-file ()
-  "`org-capture' target function: visit the project's review.org at its end."
+  "Go to the end of the project's review.org, for `org-capture'."
   (set-buffer (org-capture-target-buffer (review-file)))
   (review--ensure-template)
   (goto-char (point-max)))
@@ -200,7 +186,7 @@ Insert the template, activate its `#+TODO:' keywords, and apply the
 ;;; Commands
 
 (defun review--bounds ()
-  "Char bounds (BEG . END) of the active region, else of the current line."
+  "Return (BEG . END) of the active region, else of the current line."
   (if (use-region-p)
       (cons (region-beginning) (region-end))
     (cons (line-beginning-position) (line-end-position))))
@@ -246,11 +232,8 @@ The selection (or line) is captured into the entry's `#+begin_src' block."
 TABLE maps a target file's truename to a list of (LINE STATUS NOTE).")
 
 (defun review--signal (review)
-  "Change signal for REVIEW: buffer modification tick when visited, else mtime.
-Runs on every Flymake check in every buffer, so this uses the cheap
-name-keyed `get-file-buffer' rather than `find-buffer-visiting' (which
-stats the file and scans `buffer-list' three times).  REVIEW always comes
-from `review-file', so the exact-name lookup is the one that matches."
+  "Return the modification tick of REVIEW if visited, else its mtime."
+  ;; PERF: Each Flymake check calls this; `find-buffer-visiting' is slow.
   (if-let* ((buf (get-file-buffer review)))
       (buffer-chars-modified-tick buf)
     (file-attribute-modification-time (file-attributes review))))
@@ -285,8 +268,7 @@ from `review-file', so the exact-name lookup is the one that matches."
     table))
 
 (defun review-annotations (file)
-  "Cached list of (LINE STATUS NOTE) for FILE from the project's review.org.
-review.org is parsed once per change (keyed on `review--signal')."
+  "Return a list of (LINE STATUS NOTE) for FILE from review.org."
   (let ((review (review-file)))
     (when (file-exists-p review)
       (let ((sig   (review--signal review))
@@ -297,13 +279,10 @@ review.org is parsed once per change (keyed on `review--signal')."
         (gethash (file-truename file) (cdr entry))))))
 
 (defvar-local review--report-fn nil
-  "Stashed Flymake `report-fn' for this buffer (eglot-style).
-Re-invoked by `review--report' when review.org changes, without
-re-running `flymake-start'.")
+  "Flymake report function of this buffer, for `review--report'.")
 
 (defun review--report (buffer)
-  "Push current review notes to BUFFER via its stashed `review--report-fn'.
-Replaces this backend's diagnostics (the :region covers the whole buffer)."
+  "Report the current review notes of BUFFER to Flymake."
   (when (buffer-live-p buffer)
     (with-current-buffer buffer
       (when review--report-fn
@@ -326,11 +305,8 @@ Replaces this backend's diagnostics (the :region covers the whole buffer)."
                    :force t))))))
 
 (defun review-flymake (report-fn &rest _)
-  "Flymake backend: stash REPORT-FN and report current review notes.
-Add to `flymake-diagnostic-functions'.  Notes come from review.org, not the
-buffer text, so updates are pushed via `review--report' when review.org
-changes (`review--after-finalize', `review-after-review-change'),
-not on buffer edits."
+  "Report the review notes of the buffer with REPORT-FN.
+For `flymake-diagnostic-functions'."
   (setq review--report-fn report-fn)
   (review--report (current-buffer)))
 
@@ -338,7 +314,7 @@ not on buffer edits."
 (put 'review-flymake 'flymake-always-safe t)
 
 (defun review--propagate (root)
-  "Re-push review notes to every Flymake buffer under ROOT."
+  "Report the review notes of the buffers that visit files under ROOT."
   (dolist (buf (buffer-list))
     (when (buffer-local-value 'review--report-fn buf)
       (let ((f (buffer-local-value 'buffer-file-name buf)))
@@ -346,21 +322,19 @@ not on buffer edits."
           (review--report buf))))))
 
 (defun review--after-finalize ()
-  "Push the freshly captured note to the source buffer (template :after-finalize)."
+  "Report the captured note in its source buffer."
   (when-let* ((buf (org-capture-get :original-buffer)))
     (review--report buf)))
 
 (defun review-after-review-change ()
-  "On save/revert of a review.org, push notes to that project's buffers.
+  "Report the notes of a saved or reverted review.org in its project.
 For `after-save-hook' and `after-revert-hook'."
   (when (review--review-file-p buffer-file-name)
     (review--propagate (file-name-directory buffer-file-name))))
 
 ;;;###autoload
 (defun review-edit ()
-  "Open the review.org note covering the current line/region, to edit it.
-Matches an entry whose recorded line falls within the selection (or the
-current line).  Errors when there is no note there."
+  "Visit the review note of the region, or of the current line."
   (interactive)
   (pcase-let* ((`(,beg . ,end) (review--bounds))
                (file buffer-file-name)

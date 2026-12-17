@@ -24,9 +24,10 @@
 ;;; Commentary:
 
 ;; A panel in a side window, the side window counterpart of `popbuf-frame'.
-;; `popbuf-side' toggles it: hidden, it shows `popbuf-side-default-buffer'
-;; if not among its tabs, else the buffer it showed last.  With a buffer spec (a buffer, a buffer name,
-;; or a function returning one), it toggles that buffer:
+;; `popbuf-side' toggles it.  It shows `popbuf-side-default-buffer' if that
+;; is not among its tabs, else the buffer it showed last.  With a buffer
+;; spec (a buffer, a buffer name, or a function returning one), it toggles
+;; that buffer:
 ;;
 ;;   (setq popbuf-side-default-buffer #'ghostel-project)
 ;;   (popbuf-side)             ; toggle the panel

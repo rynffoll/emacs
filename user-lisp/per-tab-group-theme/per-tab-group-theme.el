@@ -23,10 +23,8 @@
 ;; along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 ;;; Commentary:
-;; Automatically switch theme per tab-bar "group" by hooking into standard
-;; theme loading mechanisms. When you change theme via load-theme in a tab
-;; group, it saves that mapping. When switching to a tab group, it restores
-;; the associated theme or falls back to the default theme.
+;; Use a separate theme for each tab group.  `load-theme' sets the theme
+;; of the current group, and selecting a tab loads the theme of its group.
 
 ;;; Code:
 
@@ -76,7 +74,7 @@ Example: ((\"Work\" . modus-vivendi) (\"Play\" . catppuccin-latte))."
     (setq per-tab-group-theme--default-theme theme)))
 
 (defun per-tab-group-theme--on-enable-theme (theme)
-  "Hook to save THEME mapping for current group when theme is loaded."
+  "Save THEME as the theme of the current tab group."
   (unless per-tab-group-theme--ignore-theme-change
     (per-tab-group-theme--set-group-theme
      (per-tab-group-theme--current-group) theme)))
@@ -105,8 +103,6 @@ Example: ((\"Work\" . modus-vivendi) (\"Play\" . catppuccin-latte))."
 When called interactively, uses current group."
   (interactive (list (per-tab-group-theme--current-group)))
   (when group
-    ;; Keys are strings, so `equal' (`assoc-delete-all's default test) — the
-    ;; same test `per-tab-group-theme--set-group-theme' installs them with.
     (setq per-tab-group-theme-alist
           (assoc-delete-all group per-tab-group-theme-alist)))
   (per-tab-group-theme--apply-for-group))
@@ -142,9 +138,7 @@ When called interactively, uses current group."
     (tab-bar-tab-post-change-group-functions . per-tab-group-theme--apply-for-group)
     (after-make-frame-functions              . per-tab-group-theme--apply-for-group)
     (enable-theme-functions                  . per-tab-group-theme--on-enable-theme))
-  "Hooks `per-tab-group-theme-mode' installs, as (HOOK . FUNCTION).
-One table drives both directions, so a hook cannot be added without
-being removed again when the mode is turned off.")
+  "Alist of (HOOK . FUNCTION) that `per-tab-group-theme-mode' installs.")
 
 (defun per-tab-group-theme--install-hooks (install)
   "Run INSTALL (`add-hook' or `remove-hook') over `per-tab-group-theme--hooks'."
@@ -153,18 +147,10 @@ being removed again when the mode is turned off.")
 
 ;;;###autoload
 (define-minor-mode per-tab-group-theme-mode
-  "Toggle per-tab-group theme switching.
-
-When enabled, this mode:
-1. Automatically saves theme when you use `load-theme' in a tab group
-2. Restores appropriate theme when switching between tab groups
-3. Uses the default theme (first in `custom-enabled-themes') for ungrouped tabs
-
-Usage:
-- Use `load-theme' normally - themes are saved per tab group automatically
-- Use `per-tab-group-theme-reset' to reset current group to default theme
-- Use `per-tab-group-theme-reset-all' to reset all groups to default theme
-- Use `per-tab-group-theme-show-mappings' to view mappings (* marks active group)"
+  "Toggle a separate theme for each tab group.
+`load-theme' sets the theme of the current tab group.  When you select a
+tab, the theme of its group is loaded.  Tabs without a group, and groups
+without a theme, use the default theme."
   :global t
   :group 'per-tab-group-theme
   (per-tab-group-theme--install-hooks

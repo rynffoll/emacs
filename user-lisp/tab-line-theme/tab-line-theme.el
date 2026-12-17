@@ -69,9 +69,7 @@ When nil, height is not set."
       ,@(when (stringp color) (list :color color)))))
 
 (defvar tab-line-theme--overridden-faces nil
-  "Faces this mode has given an override spec, to drop again.
-Recorded as they are set rather than listed by hand, so a face added to
-the setup cannot be forgotten in the teardown.")
+  "Faces with an override spec from this mode.")
 
 (defun tab-line-theme--set-face (face spec)
   "Give FACE the override SPEC, and record it for the teardown."
@@ -99,19 +97,13 @@ the setup cannot be forgotten in the teardown.")
                         (list :height tab-line-theme-height))))
          (dim `(,@common :background ,bg-inactive
                          :foreground ,fg-inactive)))
-    ;; Override specs rather than `custom-set-faces': these values are
-    ;; computed from the current theme, so they have no business in a
-    ;; custom file, and an override is what `tab-line-theme--drop-faces'
-    ;; can drop again.
+    ;; Override specs, not `custom-set-faces': the values depend on the
+    ;; theme and must not go to `custom-file'.
     ;;
-    ;; Every value is named on every face, and no face here inherits
-    ;; another of them.  doric-themes has `tab-line-tab' inherit
-    ;; `tab-line-tab-current', and `face-spec-set' recalculates one face
-    ;; at a time: the moment `tab-line-tab' has lost its override and
-    ;; `tab-line-tab-current' still has one saying `:inherit
-    ;; tab-line-tab', that is an inheritance cycle.  It signals, which
-    ;; leaves the teardown half done and takes `load-theme' down with
-    ;; it.
+    ;; Set every attribute on every face and let none inherit another.  In
+    ;; doric-themes `tab-line-tab' inherits `tab-line-tab-current': an
+    ;; override with the opposite :inherit makes a cycle, and `load-theme'
+    ;; signals an error.
     (dolist (face '(tab-line tab-line-tab tab-line-tab-inactive))
       (tab-line-theme--set-face face `((t (,@dim :box ,box-inactive)))))
     (pcase-dolist (`(,face ,spec)
@@ -125,8 +117,7 @@ the setup cannot be forgotten in the teardown.")
 
 (defun tab-line-theme--apply (&optional _theme)
   "Apply `tab-line-theme' settings."
-  ;; Drop what a previous pass set first: a face dropped from the setup
-  ;; between two theme loads would otherwise keep its override.
+  ;; A face removed from the setup must not keep its override.
   (tab-line-theme--drop-faces)
   (tab-line-theme--setup-base-faces))
 
@@ -139,11 +130,8 @@ the setup cannot be forgotten in the teardown.")
    (tab-line-theme-mode
     (tab-line-theme--apply)
     (add-hook 'enable-theme-functions #'tab-line-theme--apply)
-    ;; Pad the tab *name*, not the formatter: padding then sits inside the
-    ;; propertized name, so the tab face's background and box cover it, and
-    ;; whatever `tab-line-tab-name-format-function' is in use keeps working
-    ;; (no advice stacked on `tab-line-tab-name-format-default', which
-    ;; tab-line-nerd-icons also advises).
+    ;; Pad the name, not the formatted tab: the tab face then covers the
+    ;; padding, and any `tab-line-tab-name-format-function' works.
     (add-function :filter-return (var tab-line-tab-name-function)
                   #'tab-line-theme--pad-tab-name))
    (t
@@ -151,10 +139,7 @@ the setup cannot be forgotten in the teardown.")
     (remove-function (var tab-line-tab-name-function)
                      #'tab-line-theme--pad-tab-name)
     (tab-line-theme--drop-faces)))
-  ;; A row already drawn lives in its window's `tab-line-cache', under a
-  ;; key that says nothing about the name function or the faces, so
-  ;; without this it keeps the old look until the window's tabs change
-  ;; on their own.
+  ;; The key of `tab-line-cache' has no faces and no name function.
   (tab-line-force-update t))
 
 (provide 'tab-line-theme)

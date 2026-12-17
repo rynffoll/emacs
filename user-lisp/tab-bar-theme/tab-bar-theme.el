@@ -408,18 +408,15 @@ theme, so the cache survives theme loads.")
   "The `tab-bar-theme-color-faces' the key-face cache was built for.")
 
 (defun tab-bar-theme-color-from-key (key)
-  "Return the face for KEY, or nil if KEY is nil.
-KEY is a string naming the colored thing for its lifetime, e.g. a
-project directory or a tab group name.  The face is chosen by hash, so a
-key keeps its color across sessions, at the cost of occasional
-collisions while other slots are free.  `secure-hash' is used because
-`sxhash-equal' values are not stable across Emacs versions."
+  "Return the face for KEY, a string, or nil if KEY is nil.
+The face depends only on KEY and `tab-bar-theme-color-faces', so a key
+keeps its color across sessions.  Two keys can get the same face."
   (when (and key tab-bar-theme-color-faces)
     (unless (eq tab-bar-theme--key-face-cache-palette tab-bar-theme-color-faces)
       (clrhash tab-bar-theme--key-face-cache)
       (setq tab-bar-theme--key-face-cache-palette tab-bar-theme-color-faces))
     (with-memoization (gethash key tab-bar-theme--key-face-cache)
-      ;; `--at-slot' wraps, so no `mod' here.
+      ;; Not `sxhash-equal': it is not stable across Emacs versions.
       (tab-bar-theme--at-slot
        tab-bar-theme-color-faces
        (1+ (string-to-number (substring (secure-hash 'md5 key) 0 8) 16))))))
@@ -462,17 +459,9 @@ color."
         face))))
 
 (defun tab-bar-theme--tab-face (tab)
-  "Return the face for TAB, layered over the stock tab face.
-Like `tab-bar-theme-tab-group-format-face', but keyed on the tab itself,
-plus the face from `tab-bar-theme-tab-extra-face-function'.
-
-Used as `tab-bar-tab-face-function' rather than in
-`tab-bar-tab-name-format-functions' because `tab-bar' appends this
-face: it goes ahead of the base tab face but behind faces already on
-the label, e.g. a mark's.  Only the foreground comes from
-the tab color; the base face supplies the background.  The base is
-`tab-bar-tab-group-face-default', which is correct both here and as
-`tab-bar-tab-group-face-function'."
+  "Return the face of TAB: its color and extra face over the stock face.
+For `tab-bar-tab-face-function' and `tab-bar-tab-group-face-function'."
+  ;; Not a name formatter: `tab-bar' puts this face under those of a label.
   (let ((over ()))
     (when-let* ((tab-bar-theme-tab-extra-face-function)
                 (face (funcall tab-bar-theme-tab-extra-face-function tab)))
@@ -545,11 +534,8 @@ Return nil if RAW is not a color."
 
 (defun tab-bar-theme--face-pair (face)
   "Return the (CURRENT-SPEC . OTHER-SPEC) for tabs colored with FACE.
-A nil FACE gives the pair of an uncolored tab.
-
-Built on first use of each face and cached outside redisplay: faces of
-tabs opened later are unknown up front, and computing specs per tab on
-each redisplay is costly."
+A nil FACE gives the pair of an uncolored tab."
+  ;; PERF: Each redisplay asks for the specs of every tab.
   (with-memoization (gethash face tab-bar-theme--pair-cache)
     (let ((raw (tab-bar-theme--face-color face)))
       (cons (tab-bar-theme--label-spec t raw)
@@ -600,9 +586,7 @@ means the same on light and dark themes."
 
 (defun tab-bar-theme--blend-color (from to fraction)
   "Return the color FRACTION of the way from FROM to TO, or nil.
-Unlike `tab-bar-theme--shift-color', it takes on TO's hue: for mixing a
-label or bar color toward a foreground, where a lightness shift of a
-warm background turns muddy."
+Unlike `tab-bar-theme--shift-color', this changes the hue."
   ;; Nil if either end is not a color this frame knows; see
   ;; `color-defined-p'.
   (when-let* ((a (color-name-to-rgb from))
@@ -665,10 +649,8 @@ used as is, and nil returns COLOR."
          (fg-inactive (face-attribute 'mode-line-inactive :foreground nil 'default))
          (bg-active   (face-attribute 'default :background))
          (fg-active   (face-attribute 'default :foreground))
-         ;; Computed, not the theme's `tab-bar-tab-inactive': that is
-         ;; designed against the theme's `tab-bar', while the strip here
-         ;; is `mode-line-inactive', and the mix made non-current tabs
-         ;; the loudest part of the row.
+         ;; Not the theme's `tab-bar-tab-inactive': it does not match the
+         ;; `mode-line-inactive' background used for the tab bar here.
          (bg-tab-inactive
           (tab-bar-theme--shifted bg-inactive
                                   tab-bar-theme-tab-inactive-background-shift))

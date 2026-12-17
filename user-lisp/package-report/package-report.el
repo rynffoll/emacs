@@ -8,13 +8,10 @@
 
 ;;; Commentary:
 
-;; `M-x package-report' builds a matrix of every installed package across
-;; the configured archives (which one is the install target, what is pinned,
-;; what is upgradable), and opens it in an xwidget-webkit buffer.  Data is
-;; collected into a native
-;; Elisp structure (`package-report-data'), serialized to JSON, and injected
-;; along with the theme and date into the sibling `template.html' (which
-;; carries `__DATA__' / `__THEME__' / `__DATE__' placeholders).
+;; `M-x package-report' shows each installed package across the configured
+;; archives: the install target, the pin, the available upgrades and the
+;; lag of the latest tag.  It writes the data of `package-report-data', as
+;; JSON, into the sibling `template.html' and opens the result.
 
 ;;; Code:
 
@@ -32,7 +29,7 @@
   (expand-file-name (locate-user-emacs-file ".cache/package-report.html"))
   "Path of the generated report HTML, which `package-report' then opens.")
 
-;;; Theme — derive the report palette from the active Emacs theme
+;;; Theme colors
 
 (defun package-report--color (face attr fallback)
   "Return FACE's ATTR color as a string, or FALLBACK when unavailable."
@@ -40,9 +37,7 @@
     (if (and (stringp c) (color-defined-p c)) c fallback)))
 
 (defun package-report--theme-css ()
-  "Return a `:root { … }' CSS block with colors from the active Emacs theme.
-`base' is the pure default background (used for cards and as the blend
-target for soft tints); the page background is a hair off it."
+  "Return a CSS `:root' block with the colors of the current theme."
   (let* ((base   (package-report--color 'default :background "#ffffff"))
          (ink    (package-report--color 'default :foreground "#1b1e24"))
          (accent (package-report--color 'font-lock-keyword-face :foreground "#7c5cbf"))
@@ -74,38 +69,27 @@ target for soft tints); the page background is a hair off it."
      (funcall bl pick 0.16)                            ; pick-soft
      (if (color-dark-p base-rgb) "dark" "light"))))    ; color-scheme (native controls)
 
-;;; Tag lag — how far the latest tag trails the tracked branch
+;;; Tag lag
 
 (defun package-report--git-lines (&rest args)
-  "Run git ARGS in `default-directory', returning stdout as a list of lines.
-Stderr is discarded, unlike `process-lines' (which merges it into the
-same buffer) — a git warning like \"refname `HEAD\\=' is ambiguous\" would
-otherwise land as a spurious first line ahead of the real output.
+  "Return the stdout lines of git ARGS run in `default-directory'.
 Return nil if git exits non-zero."
   (with-temp-buffer
+    ;; Discard stderr: a warning must not become the first line.
     (when (= 0 (apply #'call-process "git" nil (list t nil) nil args))
       (split-string (buffer-string) "\n" t))))
 
 (defun package-report--git-ok-p (&rest args)
-  "Run git ARGS in `default-directory'; return t if it exits 0.
-For checks like \"does this object exist\" where the command has no
-output on success, so `package-report--git-lines' (empty stdout looks
-the same as failure) can't tell success from failure."
+  "Run git ARGS in `default-directory'; return t if it exits 0."
   (= 0 (apply #'call-process "git" nil nil nil args)))
 
+;; Not in the checkout of a package: the user can work in it.
 (defconst package-report--repo-cache-dir
   (expand-file-name "package-report/repos/" (locate-user-emacs-file ".cache/"))
-  "Directory of cached mirror clones (for archive packages' tag lag) and
-of vc packages' fetch-throttle markers (`package-report--vc-fetch-marker').
-Everything `package-report' writes as bookkeeping lives here — never in
-a package's own checkout, which this tool doesn't own and the user may
-inspect or operate on directly (`dired', `magit-status', …).")
+  "Directory of the cached clones and the fetch markers of vc packages.")
 
 (defconst package-report--repo-refresh-interval (* 6 60 60)
-  "Minimum seconds between `git fetch' refreshes of one package's repo.
-Refreshing every package's repo on every report build would mean one
-network round trip per package (there can be hundreds); this caps how
-often that cost is paid per package.")
+  "Minimum seconds between two `git fetch' runs for one package.")
 
 (defun package-report--marker-stale-p (marker)
   "Return t if MARKER (a timestamp file) is stale or was never written."
@@ -124,11 +108,7 @@ often that cost is paid per package.")
   (expand-file-name (symbol-name name) package-report--repo-cache-dir))
 
 (defun package-report--repo-stale-p (dir)
-  "Return t if DIR's mirror clone is due for a `git fetch' refresh.
-Also gates retries of a failed clone (see `package-report--ensure-repo'),
-so a URL that isn't a git remote (some GNU ELPA :url point at an HTML
-package page, not a repo) is retried on this same cadence instead of on
-every report build."
+  "Return t if the clone in DIR is due for a fetch or a new attempt."
   (package-report--marker-stale-p (expand-file-name ".package-report-fetched" dir)))
 
 (defun package-report--touch-fetched (dir)
@@ -136,22 +116,14 @@ every report build."
   (package-report--touch-marker (expand-file-name ".package-report-fetched" dir)))
 
 (defun package-report--vc-fetch-marker (name)
-  "Return the fetch-throttle marker path for vc package NAME.
-Lives under `package-report--repo-cache-dir' rather than in NAME's own
-checkout — see that constant's docstring for why."
+  "Return the fetch marker file of vc package NAME."
   (expand-file-name (format "%s.vc-fetched" name) package-report--repo-cache-dir))
 
 (defun package-report--lag-stats (base target &optional base-epoch)
-  "Return how far BASE trails TARGET, as an alist without `tag'.
-Both are revs resolvable in `default-directory' (a tag, a commit, or a
-ref like \"HEAD\"/\"origin/HEAD\").  Alist has `commits' (count of
-TARGET's commits BASE lacks), `days' and `dayshuman' (age of BASE's own
-commit).  BASE-EPOCH, when given, is BASE's commit time (e.g. already
-in hand from a `%(creatordate:unix)' lookup) — pass it to skip the `git
-log' call that would otherwise re-fetch it.  Shared by
-`package-report--tag-lag-in', `package-report--commit-lag-in' and
-`package-report--head-lag-in', which differ only in what BASE/TARGET
-are and how `tag' gets set."
+  "Return how far BASE trails TARGET, as an alist.
+BASE and TARGET are git revisions in `default-directory'.  `commits' is
+the number of commits of TARGET that BASE lacks; `days' and `dayshuman'
+are the age of BASE.  BASE-EPOCH is the commit time of BASE, if known."
   (let* ((commits (string-to-number
                     (car (package-report--git-lines "rev-list" "--count"
                                                      (concat base ".." target)))))
@@ -163,14 +135,9 @@ are and how `tag' gets set."
     (list (cons 'commits commits) (cons 'days days) (cons 'dayshuman dayshuman))))
 
 (defun package-report--commit-lag-in (dir commit)
-  "Return how far COMMIT trails DIR's HEAD.
-COMMIT is the exact upstream commit an archive package's current build
-was made from (its `:commit' extra) — a precise anchor, available even
-when the repo carries no tags at all (unlike `package-report--tag-lag-in',
-which has to guess from tag names).  `tag' is always :null: this is only
-ever tried after `package-report--tag-lag-in' already found none, so
-looking one up here again would be redundant.  Return nil if COMMIT
-isn't an object DIR actually has."
+  "Return how far COMMIT trails HEAD in the repository DIR.
+The value is as for `package-report--tag-lag-in', with a :null `tag'.
+Return nil if DIR does not have COMMIT."
   (let ((default-directory dir))
     (when (package-report--git-ok-p "cat-file" "-e" (concat commit "^{commit}"))
       (cons (cons 'tag :null) (package-report--lag-stats commit "HEAD")))))
@@ -191,26 +158,17 @@ or nil when DIR carries no tags."
             (package-report--lag-stats tag "HEAD" (string-to-number (cadr parts)))))))
 
 (defun package-report--head-lag-in (dir)
-  "Return how far DIR's checked-out HEAD trails `origin/HEAD'.
-Fallback for `package-report--tag-lag-in' when the repo carries no tags
-at all — there is no release to measure against, but we can still see
-how far the installed commit trails what is now on the remote's default
-branch.  Same return shape, with `tag' bound to :null (so it serializes
-to JSON `null', not `{}'); nil if `origin/HEAD' doesn't resolve (e.g.
-`git remote set-head' was never run)."
+  "Return how far HEAD trails `origin/HEAD' in the repository DIR.
+The value is as for `package-report--tag-lag-in', with a :null `tag'.
+Return nil if `origin/HEAD' does not resolve."
   (let ((default-directory dir))
     (when (package-report--git-ok-p "rev-parse" "--verify" "-q" "origin/HEAD")
       (cons (cons 'tag :null) (package-report--lag-stats "HEAD" "origin/HEAD")))))
 
 (defun package-report--vc-tag-lag (desc)
-  "Return DESC's tag lag, computed from its existing vc checkout.
-DESC is a `package-vc-p' descriptor.  Fetches from origin first (at most
-once per `package-report--repo-refresh-interval', like the archive-clone
-cache below — throttled via a marker in `package-report--repo-cache-dir',
-never in the checkout itself), so the result reflects upstream, not just
-what was checked out at install time.  Falls back to
-`package-report--head-lag-in' when the repo has no tags.  See
-`package-report--tag-lag-in' for the return shape."
+  "Return the tag lag of DESC, the descriptor of a vc package.
+Fetch first, at most once per `package-report--repo-refresh-interval'.
+Without tags, use `package-report--head-lag-in'."
   (when-let* ((dir (package-desc-dir desc))
               ((file-directory-p (expand-file-name ".git" dir))))
     (let ((marker (package-report--vc-fetch-marker (package-desc-name desc))))
@@ -230,22 +188,15 @@ what was checked out at install time.  Falls back to
               "https://git.savannah.gnu.org/git/emacs/elpa.git" "externals/%s")
         (list "\\`https?://elpa\\.nongnu\\.org/"
               "https://git.savannah.gnu.org/git/emacs/nongnu.git" "elpa/%s"))
-  "How to reach a package's real source when its archive :url is merely
-a GNU/NonGNU ELPA description page, not a git remote — every such
-package still lives on its own branch of the corresponding ELPA git
-monorepo, in a well-known naming scheme.  Each entry is (URL-REGEXP
-MONOREPO-URL BRANCH-FORMAT); BRANCH-FORMAT is formatted with the package
-name to get that package's branch.  A third hosting scheme with a
-different shape (not \"one monorepo, one branch per package\") would
-need a new entry shape here, not just another regexp.")
+  "List of (URL-REGEXP REPOSITORY-URL BRANCH-FORMAT) for ELPA packages.
+An archive URL that matches URL-REGEXP is a description page, not a git
+remote.  The source is a branch of REPOSITORY-URL: BRANCH-FORMAT with
+the package name.")
 
 (defun package-report--clone-target (name url)
-  "Return (EFFECTIVE-URL . BRANCH) to clone for archive package NAME.
-BRANCH is nil for an ordinary repo URL (mirror the whole thing).  For a
-GNU/NonGNU ELPA description-page URL (see
-`package-report--elpa-monorepos'), EFFECTIVE-URL is the shared ELPA
-monorepo and BRANCH is NAME's own branch in it, so the clone can be
-scoped to just that branch instead of mirroring every ELPA package."
+  "Return (REPOSITORY-URL . BRANCH) to clone for archive package NAME.
+BRANCH is nil, for the whole repository at URL, unless URL matches an
+entry of `package-report--elpa-monorepos'."
   (or (seq-some (pcase-lambda (`(,rx ,repo ,branch-fmt))
                   (and (string-match-p rx url)
                        (cons repo (format branch-fmt name))))
@@ -253,14 +204,9 @@ scoped to just that branch instead of mirroring every ELPA package."
       (cons url nil)))
 
 (defun package-report--ensure-repo (dir url branch)
-  "Ensure DIR holds an up-to-date clone of URL (or its BRANCH).
-When BRANCH is non-nil, the clone is scoped to just that branch (bare,
-single-branch) instead of mirroring the whole repo — see
-`package-report--clone-target'.  Return non-nil once DIR holds a usable
-repo.  A failed clone (URL unreachable, bad branch, …) is cached the
-same as a success — nil, retried only after
-`package-report--repo-refresh-interval' — so a permanently bad URL
-doesn't get re-cloned on every report build."
+  "Clone or fetch URL in DIR; return non-nil if the repository is usable.
+If BRANCH is non-nil, clone only that branch.  Try a failed clone again
+only after `package-report--repo-refresh-interval'."
   (cond
    ((package-report--repo-usable-p dir)
     (or (not (package-report--repo-stale-p dir))
@@ -270,10 +216,8 @@ doesn't get re-cloned on every report build."
    ((and (file-directory-p dir) (not (package-report--repo-stale-p dir)))
     nil)
    (t
-    ;; `git clone' refuses a non-empty destination, so the marker can only
-    ;; be written after the attempt — but DIR must still exist afterwards
-    ;; even on failure, or the next call would retry immediately instead
-    ;; of waiting out the backoff.
+    ;; `git clone' refuses a non-empty directory: write the marker after
+    ;; it, also after a failure, to delay the next attempt.
     (when (file-directory-p dir) (delete-directory dir t))
     (make-directory (file-name-parent-directory dir) t)
     (let ((ok (= 0 (apply #'call-process "git" nil nil nil "clone" "--quiet"
@@ -286,37 +230,25 @@ doesn't get re-cloned on every report build."
       ok))))
 
 (defun package-report--archive-tag-lag (name url commit)
-  "Return archive package NAME's tag lag, via a cached clone of URL.
-Prefers the latest-tag guess (`package-report--tag-lag-in') — that is
-the actually interesting number (how far the last named RELEASE trails
-main).  A commit-based lag would instead mostly measure how fresh the
-archive's last build is, which for a continuously-rebuilt archive is
-almost always ~0 — a different, far less interesting question.  COMMIT
-(the package's `:commit' extra) is used only as a fallback, for the
-rarer case of a repo with no tags at all (some GNU/NonGNU ELPA packages
-have none) — see `package-report--commit-lag-in'.  See
-`package-report--clone-target' for how URL maps to what actually gets
-cloned; nil when URL is blank or the clone/fetch fails."
+  "Return the tag lag of archive package NAME, from a cached clone of URL.
+Without tags, measure from COMMIT, the `:commit' of the package.
+Return nil if URL is empty or git fails."
   (when (and url (not (string-empty-p url)))
     (let* ((dir (package-report--repo-dir name))
            (target (package-report--clone-target name url)))
       (when (package-report--ensure-repo dir (car target) (cdr target))
+        ;; Tags first: COMMIT shows only the age of the archive's build.
         (or (package-report--tag-lag-in dir)
             (and commit (package-report--commit-lag-in dir commit)))))))
 
 ;;; Data collection
 
 (defun package-report-data ()
-  "Return the package × archive matrix as a native Elisp structure.
-A plist: (:cols ARCHIVE-NAMES :packages LIST-OF-ALISTS).  Each package
-alist is symbol-keyed, ready for `json-serialize': name, kind, installed,
-pick, url, pin, outdated, ver, taglag.
-`kind' is vc/archive/local; `pick' is the archive package.el would install
-from (the first desc in `package-archive-contents', kept sorted by
-\(priority . version)); `pin' comes from `package-pinned-packages'; `ver'
-is an alist archive-name -> version for the archives that carry the
-package.  `local' rows are the hand-written `user-lisp-directory'
-packages.  Archive rows come first (sorted), then local."
+  "Return the report data as (:cols ARCHIVES :packages PACKAGES).
+A package is an alist with symbol keys, for `json-serialize'.  `kind'
+is \"vc\", \"archive\" or \"local\"; `pick' is the archive that package.el
+installs from; `ver' is an alist of archives and versions.  The packages
+of `user-lisp-directory' are local and come last."
   (let* ((cols (mapcar #'car package-archives))
          ;; Canonical "an upgrade is available" set — the same one
          ;; `package-upgrade-all' acts on; excludes vc and built-ins.
@@ -339,10 +271,7 @@ packages.  Archive rows come first (sorted), then local."
                     (taglag (if vc-p
                                 (package-report--vc-tag-lag desc)
                               (package-report--archive-tag-lag name url commit)))
-                    ;; archive-name -> version it carries.  Within one archive
-                    ;; priorities are equal, so its first desc in the sorted
-                    ;; `descs' is also its highest version; seq-keep drops
-                    ;; archives that don't carry the package.
+                    ;; `descs' is sorted: the first one of an archive is its latest.
                     (ver (seq-keep
                           (lambda (arch)
                             (when-let* ((d (seq-find
@@ -403,13 +332,9 @@ Unknown tokens are left as-is; inserted values are not re-scanned."
    template t t))
 
 (defun package-report--build ()
-  "Collect data, render the report HTML, and write it to `package-report--file'.
-Builds the matrix and injects the JSON payload and theme into the sibling
-`template.html'.  Reports on the live session's archive data as it is."
+  "Write the report to `package-report--file'."
   (let* ((data (package-report-data))
          (packages (plist-get data :packages))
-         ;; One JSON payload: archive order and the self-contained package
-         ;; matrix, exactly as `package-report-data' emits it.
          (json (json-serialize
                 (list (cons 'cols (vconcat (plist-get data :cols)))
                       (cons 'packages (vconcat packages)))))

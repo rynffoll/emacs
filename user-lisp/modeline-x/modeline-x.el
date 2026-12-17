@@ -60,7 +60,7 @@
 
 (defface modeline-x-evil-emacs
   '((t (:inherit font-lock-builtin-face :weight normal :slant normal)))
-  "Face for `'evil-emacs-state'."
+  "Face for `evil-emacs-state'."
   :group 'modeline-x)
 
 (defface modeline-x-evil-other

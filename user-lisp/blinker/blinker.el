@@ -180,7 +180,7 @@ buffers of visible windows."
 
 (defun blinker--update-windows ()
   "Dim or restore the blinking text of the buffers of visible windows."
-  ;; PERF: Only visible buffers: a few microseconds each.
+  ;; PERF: Update only visible buffers.
   (let ((buffers (seq-uniq (mapcar #'window-buffer
                                    (window-list-1 nil 'nomini 'visible)))))
     (mapc #'blinker-update-buffer buffers)

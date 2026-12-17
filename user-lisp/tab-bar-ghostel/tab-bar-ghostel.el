@@ -65,7 +65,7 @@ status itself shows as the indicator."
 (defun tab-bar-ghostel-status (buffer)
   "Return the status of terminal BUFFER for `tab-bar-status-functions'.
 The status is that of the most urgent record.  A `done' record has no
-message: the indicator says it all."
+message."
   (when-let* ((records (buffer-local-value 'ghostel-program-status buffer))
               (entry (seq-some
                       (lambda (status)

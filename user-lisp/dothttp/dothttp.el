@@ -782,7 +782,8 @@ CONTENT-TYPE, ACTION, RAW-P and EXIT-CODE select it."
 
 ;;;###autoload
 (defun dothttp-send-request (show-request)
-  "Send request at point.  With SHOW-REQUEST prefix arg, include request in output."
+  "Send the request at point.
+With prefix argument SHOW-REQUEST, show the request with the response."
   (interactive "P")
   (when (process-live-p dothttp--current-process)
     (unless (y-or-n-p (format "Request `%s' is running.  Cancel it?"

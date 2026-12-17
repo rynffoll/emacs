@@ -42,8 +42,8 @@
   :type 'alist)
 
 (defcustom dired-side-root-function #'dired-side--project-root
-  "Function to determine sidebar root directory.
-Called with no arguments, should return a directory path."
+  "Function returning the root directory of the sidebar.
+Called with no arguments."
   :type 'function)
 
 (defcustom dired-side-follow-file-function nil
@@ -81,9 +81,7 @@ When nil, `dired-side-follow-file' only shows the sidebar."
   (let* ((name (dired-side--buffer-name dir))
          (buf (get-buffer name)))
     (or buf
-        ;; Let-binding `dired-buffers' keeps the registration `dired-noselect'
-        ;; pushes onto it local to this call, so the sidebar stays hidden from
-        ;; future `dired-find-buffer-nocreate' lookups.
+        ;; Hide the sidebar from `dired-find-buffer-nocreate'.
         (let ((dired-buffers nil))
           (with-current-buffer (dired-noselect dir)
             (rename-buffer name)
@@ -106,6 +104,7 @@ When nil, `dired-side-follow-file' only shows the sidebar."
    (dired-side--get-or-create-buffer (funcall dired-side-root-function))))
 
 (defun dired-side--display-buffer-condition (buf _action)
+  "Return non-nil if BUF visits a file and the sidebar is selected."
   (and (window-parameter (selected-window) 'dired-side)
        (buffer-file-name (get-buffer buf))))
 
@@ -150,8 +149,7 @@ file path to reveal the file in the sidebar."
   (let ((file (buffer-file-name))
         (win (dired-side--open)))
     (when (and file dired-side-follow-file-function)
-      ;; Selecting the window makes its buffer current and keeps window point
-      ;; in step with point, so revealing and recentring need no extra sync.
+      ;; Select the window, so that point and window point stay equal.
       (with-selected-window win
         (funcall dired-side-follow-file-function file)
         (recenter)))
