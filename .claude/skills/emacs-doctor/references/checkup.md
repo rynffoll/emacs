@@ -151,7 +151,7 @@ file (`config.org`, `user-lisp/`, `elpa/<pkg>-<ver>/`, core):
 Stop and wait for the user.  Then:
 
 1. Apply the items that the user accepts to `config.org`.
-2. Run `make check` one time.
+2. Run `make test` one time.
 3. If one form is sufficient, apply the change in the live session with
    `emacsclient -e`.
 4. Tell the user what you did not check (also TTY).
