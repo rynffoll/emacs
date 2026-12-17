@@ -66,9 +66,7 @@ blink in the badge."
 This is for use in `tab-bar-status-blink-hook' too."
   (let ((badge (substring-no-properties
                 (tab-bar-status-summary
-                 (apply #'append (mapcar (lambda (frame)
-                                           (funcall tab-bar-tabs-function frame))
-                                         (get-mru-frames t t)))
+                 (seq-mapcat tab-bar-tabs-function (get-mru-frames t t))
                  nil
                  (if (blinker-dimmed-p)
                      (append tab-bar-status-system-taskbar-blink-alist

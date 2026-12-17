@@ -87,7 +87,7 @@ one."
 
 (defmacro tab-bar-project--with-groups-in-place (&rest body)
   "Run BODY with tab group changes that do not move the tab."
-  (declare (indent 0))
+  (declare (indent 0) (debug t))
   ;; Not nil: other members, e.g. a tab tree, refresh on a change.
   `(let ((tab-bar-tab-post-change-group-functions
           (remq #'tab-bar-move-tab-to-group

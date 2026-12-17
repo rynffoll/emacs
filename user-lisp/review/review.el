@@ -117,7 +117,7 @@ Set to \"rev: \" for a shorter tag, or \"\" to disable."
 
 (defun review--lang ()
   "Src-block language from the buffer `org-capture' was invoked in."
-  (let* ((buf  (and (fboundp 'org-capture-get) (org-capture-get :original-buffer)))
+  (let* ((buf  (org-capture-get :original-buffer))
          (mode (if (buffer-live-p buf) (buffer-local-value 'major-mode buf) major-mode)))
     ;; python-ts-mode -> python, go-mode -> go, emacs-lisp-mode -> emacs-lisp
     (replace-regexp-in-string (rx (? "-ts") "-mode" eos) "" (symbol-name mode))))
@@ -160,7 +160,7 @@ also rewritten relative to review.org's directory."
     (if (and file line base)
         (review--make-link file line base)
       (review--relativize-link
-       (or (and (fboundp 'org-capture-get) (org-capture-get :annotation)) "")))))
+       (or (org-capture-get :annotation) "")))))
 
 (defcustom review-file-template nil
   "Content inserted into a freshly created review.org.
@@ -377,7 +377,7 @@ current line).  Errors when there is no note there."
       (unless (search-forward link nil t)
         (user-error "Entry not found in review.org"))
       (org-back-to-heading t)
-      (when (fboundp 'org-fold-show-subtree) (org-fold-show-subtree))
+      (org-fold-show-subtree)
       ;; jump to the start of the note (first body paragraph), past the src block
       (let ((note (save-restriction
                     (org-narrow-to-subtree)

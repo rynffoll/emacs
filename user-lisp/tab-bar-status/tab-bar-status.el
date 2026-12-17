@@ -312,7 +312,7 @@ of TABS reports blink, their counts do not."
     (dolist (tab tabs)
       (let ((tab-entries (tab-bar-status--tab-entries tab entries)))
         (dolist (status (tab-bar-status--tab-statuses tab tab-entries))
-          (setf (alist-get status counts) (1+ (alist-get status counts 0))))
+          (incf (alist-get status counts 0)))
         (setq reported (nconc (mapcar #'tab-bar-status--of tab-entries)
                               reported))))
     (let ((summary

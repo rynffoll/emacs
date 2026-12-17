@@ -22,7 +22,6 @@
 (require 'package-vc)
 (require 'lisp-mnt)
 (require 'seq)
-(require 'json)
 (require 'color)
 
 (defconst package-report--dir
@@ -276,7 +275,7 @@ doesn't get re-cloned on every report build."
     ;; even on failure, or the next call would retry immediately instead
     ;; of waiting out the backoff.
     (when (file-directory-p dir) (delete-directory dir t))
-    (make-directory (file-name-directory (directory-file-name dir)) t)
+    (make-directory (file-name-parent-directory dir) t)
     (let ((ok (= 0 (apply #'call-process "git" nil nil nil "clone" "--quiet"
                           (append (if branch
                                       (list "--bare" "--single-branch" "--branch" branch)
@@ -367,8 +366,7 @@ packages.  Archive rows come first (sorted), then local."
            (sort (mapcar #'car package-alist) #'string<)))
          ;; Hand-written local packages (Emacs 31+ user-lisp/), in dir order.
          (local-pkgs
-          (when (and (boundp 'user-lisp-directory)
-                     (file-directory-p user-lisp-directory))
+          (when (file-directory-p user-lisp-directory)
             (seq-keep
              (lambda (dir)
                (when-let* (((file-directory-p dir))
@@ -391,27 +389,10 @@ packages.  Archive rows come first (sorted), then local."
                      (outdated . :false)
                      (ver . ())
                      (taglag . ())))))
-             (sort (directory-files user-lisp-directory t "^[^.]") #'string<)))))
+             (directory-files user-lisp-directory t "^[^.]")))))
     (list :cols cols :packages (append archive-pkgs local-pkgs))))
 
-;;; Summary helper
-
-(defun package-report--summary (packages)
-  "Return a short text summary of PACKAGES (tile counts, vc/local names)."
-  (let* ((by-kind (seq-group-by (lambda (p) (alist-get 'kind p)) packages))
-         (names (lambda (k) (mapcar (lambda (p) (alist-get 'name p))
-                                    (cdr (assoc k by-kind)))))
-         (vc (funcall names "vc"))
-         (local (funcall names "local"))
-         (n-upd (seq-count (lambda (p) (eq t (alist-get 'outdated p))) packages)))
-    (string-join
-     (list
-      (format "TILES: total=%d (archive=%d vc=%d local=%d)  outdated=%d"
-              (length packages) (length (cdr (assoc "archive" by-kind)))
-              (length vc) (length local) n-upd)
-      (format "VC: %s" (string-join vc ", "))
-      (format "LOCAL: %s" (string-join local ", ")))
-     "\n")))
+;;; HTML
 
 (defun package-report--fill (template alist)
   "Replace each __TOKEN__ in TEMPLATE by its value in ALIST, in one pass.
@@ -424,8 +405,7 @@ Unknown tokens are left as-is; inserted values are not re-scanned."
 (defun package-report--build ()
   "Collect data, render the report HTML, and write it to `package-report--file'.
 Builds the matrix and injects the JSON payload and theme into the sibling
-`template.html'.  Reports on the live session's archive data as it is.
-Return a plist (:summary TEXT)."
+`template.html'.  Reports on the live session's archive data as it is."
   (let* ((data (package-report-data))
          (packages (plist-get data :packages))
          ;; One JSON payload: archive order and the self-contained package
@@ -440,8 +420,7 @@ Return a plist (:summary TEXT)."
                            ("__THEME__" . ,(package-report--theme-css))
                            ("__DATE__"  . ,(format-time-string "%Y-%m-%d %H:%M"))))))
     (make-directory (file-name-directory package-report--file) t)
-    (with-temp-file package-report--file (insert html))
-    (list :summary (package-report--summary packages))))
+    (with-temp-file package-report--file (insert html))))
 
 ;;;###autoload
 (defun package-report ()

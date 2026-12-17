@@ -47,6 +47,8 @@ Example: ((\"Work\" . modus-vivendi) (\"Play\" . catppuccin-latte))."
 
 
 
+(defvar per-tab-group-theme-mode)
+
 (defvar per-tab-group-theme--ignore-theme-change nil
   "Flag to ignore theme changes during internal switching.")
 
@@ -55,7 +57,7 @@ Example: ((\"Work\" . modus-vivendi) (\"Play\" . catppuccin-latte))."
 
 (defun per-tab-group-theme--current-group ()
   "Return current tab group string or nil if no group."
-  (alist-get 'group (tab-bar--current-tab)))
+  (alist-get 'group (tab-bar--current-tab-find)))
 
 (defun per-tab-group-theme--get-default-theme ()
   "Get default theme."
@@ -76,9 +78,8 @@ Example: ((\"Work\" . modus-vivendi) (\"Play\" . catppuccin-latte))."
 (defun per-tab-group-theme--on-enable-theme (theme)
   "Hook to save THEME mapping for current group when theme is loaded."
   (unless per-tab-group-theme--ignore-theme-change
-    (when per-tab-group-theme-mode
-      (per-tab-group-theme--set-group-theme
-       (per-tab-group-theme--current-group) theme))))
+    (per-tab-group-theme--set-group-theme
+     (per-tab-group-theme--current-group) theme)))
 
 (defun per-tab-group-theme--apply-for-group (&optional _frame _tab)
   "Apply appropriate theme for current tab group."

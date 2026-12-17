@@ -155,7 +155,6 @@ A file name in CWD is relative to CWD."
      (or (alist-get 'description input)
          (alist-get 'summary input)
          (alist-get 'question (car (alist-get 'questions input)))
-
          ;; Not `file-in-directory-p': truenames cost a stat per event.
          (and file (if (and cwd (string-prefix-p (file-name-as-directory cwd)
                                                  file))

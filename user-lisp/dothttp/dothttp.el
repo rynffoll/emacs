@@ -30,6 +30,7 @@
 
 (require 'cl-lib)
 (require 'json)
+(require 'subr-x)
 (require 'project)
 (require 'json-ts-mode)
 
@@ -300,7 +301,7 @@ Return (:jq-set . (VAR . EXPR)), (:jq-expr . EXPR), or nil."
                   (let ((l (string-trim (car body-lines))))
                     (or (string-empty-p l) (string-prefix-p "#" l))))
         (setq body-lines (cdr body-lines)))
-      (let ((body (string-trim (mapconcat #'identity (nreverse body-lines) "\n"))))
+      (let ((body (string-trim (string-join (nreverse body-lines) "\n"))))
         (list :name name
               :method method
               :url url
@@ -438,10 +439,7 @@ BEG, END, and LOUDLY are passed to both fontifiers."
 
 (defun dothttp--env-names ()
   "Return the names of the environments."
-  (let ((envs (dothttp--load-env-files))
-        names)
-    (maphash (lambda (k _v) (push k names)) envs)
-    (nreverse names)))
+  (nreverse (hash-table-keys (dothttp--load-env-files))))
 
 (defun dothttp--random-string (length chars)
   "Return a random string of LENGTH characters from CHARS."
@@ -543,8 +541,7 @@ then the dynamic variables."
     (replace-regexp-in-string
      "{{\\([^}]+\\)}}"
      (lambda (match)
-       (save-match-data
-         (dothttp--resolve-variable (match-string 1 match) env-data)))
+       (dothttp--resolve-variable (match-string 1 match) env-data))
      str t t)))
 
 (defun dothttp--resolve-request (req)
@@ -635,8 +632,7 @@ CONTENT-TYPE, ACTION, RAW-P and EXIT-CODE select it."
                         (string-to-number (match-string 1 status))))
          (status-face (cond
                        ((not (zerop exit-code)) 'error)
-                       ((null status-code) 'success)
-                       ((< status-code 300) 'success)
+                       ((or (null status-code) (< status-code 300)) 'success)
                        ((< status-code 400) 'warning)
                        (t 'error))))
     (list " "
@@ -668,7 +664,7 @@ CONTENT-TYPE, ACTION, RAW-P and EXIT-CODE select it."
   (let* ((method (plist-get req :method))
          (url (plist-get req :url))
          (backend (alist-get method dothttp-backend-alist nil nil #'string=))
-         (raw-p (and backend (plist-get backend :raw-response)))
+         (raw-p (plist-get backend :raw-response))
          (split (if raw-p (cons nil output) (dothttp--split-response output)))
          (headers (and (car split) (string-replace "\r" "" (car split))))
          (body (cdr split))
@@ -716,10 +712,8 @@ CONTENT-TYPE, ACTION, RAW-P and EXIT-CODE select it."
               (let ((json-pretty-print-max-secs 0))
                 (ignore-errors
                   (json-pretty-print body-start (point-max)))))))
-        (unless (eq (char-before (point-max)) ?\n)
-          (goto-char (point-max))
-          (insert "\n"))
         (goto-char (point-max))
+        (unless (bolp) (insert "\n"))
         (pcase-dolist (`(,comment . ,result) jq-output)
           (insert "\n")
           (dothttp--insert-commented comment "\n")
@@ -790,7 +784,7 @@ CONTENT-TYPE, ACTION, RAW-P and EXIT-CODE select it."
 (defun dothttp-send-request (show-request)
   "Send request at point.  With SHOW-REQUEST prefix arg, include request in output."
   (interactive "P")
-  (when (and dothttp--current-process (process-live-p dothttp--current-process))
+  (when (process-live-p dothttp--current-process)
     (unless (y-or-n-p (format "Request `%s' is running.  Cancel it?"
                               (process-name dothttp--current-process)))
       (user-error "Aborted"))
@@ -803,7 +797,7 @@ CONTENT-TYPE, ACTION, RAW-P and EXIT-CODE select it."
 (defun dothttp-kill-request ()
   "Cancel the running request."
   (interactive)
-  (if (and dothttp--current-process (process-live-p dothttp--current-process))
+  (if (process-live-p dothttp--current-process)
       (progn
         (process-put dothttp--current-process 'dothttp-cancelled t)
         (delete-process dothttp--current-process)
