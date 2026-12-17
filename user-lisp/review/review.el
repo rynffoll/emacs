@@ -216,7 +216,7 @@ The selection (or line) is captured into the entry's `#+begin_src' block."
            (list :file buffer-file-name
                  :line (line-number-at-pos beg)
                  :base (review--root))))
-      (org-capture nil "r"))))
+      (org-capture nil (car review-capture-template)))))
 
 ;;;###autoload
 (defun review-open ()

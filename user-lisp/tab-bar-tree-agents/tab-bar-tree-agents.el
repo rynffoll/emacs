@@ -93,7 +93,7 @@ Called with TAB and its number I, from 1.  For example,
 
 (defcustom tab-bar-tree-agents-max-events 10
   "Maximum number of events kept for a session."
-  :type 'natural
+  :type 'natnum
   :group 'tab-bar-tree-agents)
 
 (defvar tab-bar-tree-agents--data-cache (make-hash-table :test #'equal)
