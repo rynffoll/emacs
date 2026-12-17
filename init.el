@@ -798,11 +798,12 @@ Related issues:
   (add-to-list 'tab-bar-format #'tab-bar-tree-format-button)
   :general
   (tab-prefix-map
+   "T"   'tab-bar-tree-mode
    "SPC" '+popbuf-frame-tab-bar-tree)
   ( :keymaps 'tab-bar-tree-buffer-mode-map :states 'normal
     "RET" 'tab-bar-tree-select
     "TAB" 'tab-bar-tree-toggle-fold
-    "gr" 'tab-bar-tree-refresh)
+    "gr"  'tab-bar-tree-refresh)
   :config
   (with-eval-after-load 'winum
     (add-to-list 'winum-assign-functions #'+winum-assign-9-to-tab-bar-tree))
