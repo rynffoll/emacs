@@ -5,7 +5,6 @@ help:
 	@echo "  make test           - Run config, test-config, and all ERT suites"
 	@echo "  make test-config    - Test that config loads without errors"
 	@echo "  make test-NAME      - Run the ERT suite test/NAME-tests.el"
-	@echo "  make quickstart     - Regenerate package-quickstart.el from installed packages"
 	@echo "  make images         - Draw the tab-bar images in the running Emacs"
 	@echo "  make install-skills - Install the shared skills into ~/.claude/skills"
 
@@ -27,10 +26,6 @@ $(TESTS): test-%:
 .PHONY: test
 test: config test-config $(TESTS)
 	@echo "All tests passed!"
-
-.PHONY: quickstart
-quickstart:
-	emacs --batch -l package -f package-quickstart-refresh
 
 # Skills for every project: linked from .claude/skills into ~/.claude/skills.
 SHARED_SKILLS := emacs-ai-buffer

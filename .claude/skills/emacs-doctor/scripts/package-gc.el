@@ -9,8 +9,6 @@
 (load (expand-file-name "config-packages" (file-name-directory load-file-name))
       nil t)
 (package-initialize)
-;; Without it, `package-delete' deletes package-quickstart.el.
-(setq package-quickstart t)
 
 (let ((delete (member "--delete" command-line-args-left))
       (needed (config-packages)))

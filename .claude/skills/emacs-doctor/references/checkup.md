@@ -112,9 +112,7 @@ The config sets `package-retention-policy` to t.  Thus, upgrades keep
 all old copies.  Report the copies and the unused packages.  The user
 decides about removal.  If the user agrees, delete them with
 `scripts/package-gc.el --delete`.  It deletes all copies of an unused
-package.  The script sets
-`package-quickstart` to t.  If not, `package-delete` deletes
-`package-quickstart.el`.
+package.
 
 ## 4. Compare with the config
 
