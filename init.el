@@ -1669,7 +1669,7 @@ Related issues:
           ))
   (setq ghostel-notification-functions '(+ghostel-notify-taskbar
                                          +ghostel-notify-macos))
-  (setq ghostel-status-mode-line-labels 'words) ;; emoji make the mode line taller
+  (setq ghostel-status-mode-line-labels 'words)
   :config
   (add-to-list 'ghostel-eval-cmds '("magit-status-setup-buffer" magit-status-setup-buffer)))
 
@@ -2178,8 +2178,6 @@ Advises `magit-diff-visit-directory'."
     "bs" 'cider-scratch
 
     "=" '(cider-format-buffer :wk "format"))
-  :init
-  (setq cider-eldoc-display-context-dependent-info t)
   :hook
   (clojure-ts-mode-hook . cider-mode))
 
