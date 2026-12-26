@@ -1805,8 +1805,7 @@ Advises `magit-diff-visit-directory'."
   :hook
   (magit-post-clone-hook . +magit-clone-switch-project))
 
-(use-package git-modes
-  :mode ("/.dockerignore\\'" . gitignore-mode))
+(use-package git-modes)
 
 (use-package diff-hl
   :preface
@@ -2264,7 +2263,6 @@ Advises `magit-diff-visit-directory'."
 
 (use-package json-ts-mode
   :ensure nil
-  :mode ("\\.json\\'" . json-ts-mode)
   :general
   (+local-leader-def :keymaps 'json-ts-mode-map
     "=" '(json-pretty-print-buffer :wk "format")))
@@ -2283,8 +2281,6 @@ Advises `magit-diff-visit-directory'."
 
 (use-package lua-ts-mode
   :ensure nil
-  :mode ("\\.lua\\'" . lua-ts-mode)
-  :interpreter ("\\<lua\\(?:jit\\)?" . lua-ts-mode)
   :hook
   (lua-ts-mode-hook . eglot-ensure))
 
@@ -2301,10 +2297,6 @@ Advises `magit-diff-visit-directory'."
 
 (use-package protobuf-mode)
 
-(use-package dockerfile-ts-mode
-  :ensure nil
-  :mode ("\\(?:Dockerfile\\(?:\\..*\\)?\\|\\.[Dd]ockerfile\\)\\'" . dockerfile-ts-mode))
-
 (use-package editorconfig
   :ensure nil
   :hook
@@ -2312,8 +2304,7 @@ Advises `magit-diff-visit-directory'."
 
 (use-package docker)
 
-(use-package jinja2-mode
-  :mode "\\.j2\\'")
+(use-package jinja2-mode)
 
 (use-package ansible-vault-with-editor
   :disabled
@@ -2365,8 +2356,7 @@ Advises `magit-diff-visit-directory'."
   (setq keycast-tab-bar-minimal-width 2))
 
 (use-package dothttp
-  :ensure nil
-  :mode ("\\.http\\'" . dothttp-mode))
+  :ensure nil)
 
 (use-package dothttp-grpc
   :ensure nil
