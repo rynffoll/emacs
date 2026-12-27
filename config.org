@@ -265,6 +265,8 @@
   - [[#gptel][gptel]]
   - [[#gptel-magit][gptel-magit]]
   - [[#claude-code-ide][claude-code-ide]]
+  - [[#agents][agents]]
+  - [[#agents-consult][agents-consult]]
   - [[#tab-bar-tree-agents][tab-bar-tree-agents]]
   - [[#copilot][copilot]]
 - [[#misc][Misc]]
@@ -2741,7 +2743,11 @@ See [[info:flymake#Backend functions][(flymake)Backend functions]] and [[info:em
   (ghostel-semi-char-mode-map
    "C-c h" 'consult-ghostel-history)
   :hook
-  (after-init-hook . consult-ghostel-mode))
+  (after-init-hook . consult-ghostel-mode)
+  :config
+  ;; `a' is for `agents-consult-source'.
+  (consult-customize consult-ghostel-status-source-hidden
+                     :narrow '(?! . "Needs attention")))
 #+end_src
 
 ** tab-bar-ghostel
@@ -3744,7 +3750,7 @@ machine api.openai.com login apikey password TOKEN
   :vc (:url "https://github.com/manzaltu/claude-code-ide.el" :rev :newest)
   :general
   (project-prefix-map
-   "a" 'claude-code-ide-menu)
+   "A" 'claude-code-ide-menu)
   :preface
   (defvar +claude-code-ide-consult-buffer
     `( :name     "Claude Code"
@@ -3784,6 +3790,29 @@ machine api.openai.com login apikey password TOKEN
   (with-eval-after-load 'consult
     (add-to-list 'consult-buffer-sources '+claude-code-ide-consult-buffer t)
     (add-to-list 'consult-buffer-sources '+claude-code-ide-consult-project-buffer t)))
+#+end_src
+
+** agents
+#+begin_src emacs-lisp
+(use-package agents
+  :ensure nil
+  :general
+  (project-prefix-map
+   "a" 'agents-menu)
+  :init
+  (with-eval-after-load 'project
+    (add-to-list 'project-switch-commands '(agents-menu "Agents") t)))
+#+end_src
+
+** agents-consult
+#+begin_src emacs-lisp
+(use-package agents-consult
+  :ensure nil
+  :after consult
+  :demand t
+  :config
+  (add-to-list 'consult-buffer-sources 'agents-consult-source t)
+  (add-to-list 'consult-buffer-sources 'agents-consult-project-source t))
 #+end_src
 
 ** tab-bar-tree-agents

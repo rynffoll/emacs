@@ -1719,7 +1719,11 @@ Related issues:
   (ghostel-semi-char-mode-map
    "C-c h" 'consult-ghostel-history)
   :hook
-  (after-init-hook . consult-ghostel-mode))
+  (after-init-hook . consult-ghostel-mode)
+  :config
+  ;; `a' is for `agents-consult-source'.
+  (consult-customize consult-ghostel-status-source-hidden
+                     :narrow '(?! . "Needs attention")))
 
 (use-package tab-bar-ghostel
   :ensure nil
@@ -2438,7 +2442,7 @@ Advises `magit-diff-visit-directory'."
   :vc (:url "https://github.com/manzaltu/claude-code-ide.el" :rev :newest)
   :general
   (project-prefix-map
-   "a" 'claude-code-ide-menu)
+   "A" 'claude-code-ide-menu)
   :preface
   (defvar +claude-code-ide-consult-buffer
     `( :name     "Claude Code"
@@ -2478,6 +2482,23 @@ Advises `magit-diff-visit-directory'."
   (with-eval-after-load 'consult
     (add-to-list 'consult-buffer-sources '+claude-code-ide-consult-buffer t)
     (add-to-list 'consult-buffer-sources '+claude-code-ide-consult-project-buffer t)))
+
+(use-package agents
+  :ensure nil
+  :general
+  (project-prefix-map
+   "a" 'agents-menu)
+  :init
+  (with-eval-after-load 'project
+    (add-to-list 'project-switch-commands '(agents-menu "Agents") t)))
+
+(use-package agents-consult
+  :ensure nil
+  :after consult
+  :demand t
+  :config
+  (add-to-list 'consult-buffer-sources 'agents-consult-source t)
+  (add-to-list 'consult-buffer-sources 'agents-consult-project-source t))
 
 (use-package tab-bar-tree-agents
   :ensure nil
