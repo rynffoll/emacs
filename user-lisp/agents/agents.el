@@ -73,7 +73,7 @@ Return nil, the default, if BACKEND does not support ACTION."
   nil)
 
 (cl-defgeneric agents-backend-mention (_backend file &optional _beg _end)
-  "Return a reference to FILE for the prompt of BACKEND.
+  "Return a reference to FILE for the input of BACKEND.
 BEG and END are the first and last line, or nil for the whole file."
   (concat "@" file))
 
@@ -158,18 +158,22 @@ If non-nil, PROJECT and BACKEND each filter the list."
                     (memq (agents-buffer-session (or (cdr-safe buffer) buffer))
                           sessions))))))
 
-(defun agents--choose-session ()
-  "Return the session for a command, or nil if there is none.
-That is the current buffer's, else the project's only one, else one
-shown in this frame, else one the user picks."
+(defun agents--default-session ()
+  "Return the current buffer's session or one shown in this frame, or nil."
   (or (agents-current-session)
+      (seq-find (lambda (session)
+                  (get-buffer-window (agents-session-buffer session)))
+                (agents--sessions-in (agents--directory)))))
+
+(defun agents--choose-session ()
+  "Return the session to switch to, or nil if there is none.
+That is the default one, else the project's only one, else one the user
+picks."
+  (or (agents--default-session)
       (let ((sessions (agents--sessions-in (agents--directory))))
         (if (length< sessions 2)
             (car sessions)
-          (or (seq-find (lambda (session)
-                          (get-buffer-window (agents-session-buffer session)))
-                        sessions)
-              (agents-read-session "Session: " sessions))))))
+          (agents-read-session "Session: " sessions)))))
 
 (defun agents--buffer-name (backend &optional name)
   "Return the buffer name for BACKEND, with session NAME if non-nil."
@@ -255,55 +259,80 @@ For PICK and BACKEND, see `agents-resume'."
   (agents--start (or backend agents-default-backend)
                  'fork :latest (not pick)))
 
-(defun agents--mention (session)
-  "Return a reference for SESSION to the region or file, or nil."
-  (when-let* ((file (buffer-file-name (buffer-base-buffer))))
-    (let* ((backend (agents-session-backend session))
-           (directory (agents-session-directory session))
-           (file (if (file-in-directory-p file directory)
-                     (file-relative-name file directory)
-                   file)))
-      (if (use-region-p)
-          (let ((beg (region-beginning)))
-            (agents-backend-mention
-             backend file
-             (line-number-at-pos beg t)
-             ;; A region of whole lines ends at the start of the next one.
-             (line-number-at-pos (max beg (1- (region-end))) t)))
-        (agents-backend-mention backend file)))))
+
+;;; Send
 
-(defun agents--choose-session-or-error ()
-  "Return the session for a command, or signal an error."
-  (or (agents--choose-session)
+(defun agents--target-session ()
+  "Return the session to send to, or signal an error.
+Never ask: take the default session, else the latest of the project."
+  (or (agents--default-session)
+      (car (agents--sessions-in (agents--directory)))
       (user-error "No agent session here; start one with `agents'")))
 
-;;;###autoload
-(defun agents-send (string &optional no-submit session)
-  "Send STRING to SESSION and submit it.
-If SESSION is nil, use the current session or one of the project.
-If NO-SUBMIT is non-nil, only insert STRING into the prompt.
-
-Interactively, insert a reference to the region or the file.  With a
-prefix argument, also read a text, and submit both.  In a buffer
-without a file, read a text and submit it."
-  (interactive
-   (let* ((session (agents--choose-session-or-error))
-          (mention (agents--mention session)))
-     (if (and mention (not current-prefix-arg))
-         (list mention t session)
-       (list (concat (and mention (concat mention " "))
-                     (read-string "Send: "))
-             nil session))))
-  (let* ((session (or session (agents--choose-session-or-error)))
-         (terminal (agents-session-terminal session))
-         (handle (agents-session-handle session)))
+(defun agents--send (session string &optional submit)
+  "Insert STRING into the input of SESSION and show the session.
+If SUBMIT is non-nil, also submit the input."
+  (let ((terminal (agents-session-terminal session))
+        (handle (agents-session-handle session)))
     ;; The space closes the CLI's file picker, which would take the Return.
     (agents-terminal-send-string terminal handle (concat string " "))
-    (unless no-submit
+    (when submit
       (agents-terminal-send-return terminal handle))
     (display-buffer (agents-session-buffer session)
-                    '(nil (inhibit-same-window . t) (category . agents)))
-    (deactivate-mark)))
+                    '(nil (inhibit-same-window . t) (category . agents)))))
+
+;;;###autoload
+(defun agents-send-prompt (prompt &optional session)
+  "Send PROMPT to SESSION and submit it.
+SESSION defaults to the one of this buffer, one shown in this frame, or
+the latest of the project."
+  (interactive "sPrompt: ")
+  (agents--send (or session (agents--target-session)) prompt t))
+
+(defun agents--buffer-file ()
+  "Return the file of the current buffer, also of an indirect one, or nil."
+  (buffer-file-name (buffer-base-buffer)))
+
+;;;###autoload
+(defun agents-send-file (file &optional beg end)
+  "Insert a reference to FILE into the input of a session.
+BEG and END are the first and last line, or nil for the whole file."
+  (interactive "fSend file: ")
+  (let* ((file (expand-file-name file))
+         (session (agents--target-session))
+         (directory (agents-session-directory session)))
+    (agents--send
+     session
+     (agents-backend-mention (agents-session-backend session)
+                             (if (file-in-directory-p file directory)
+                                 (file-relative-name file directory)
+                               file)
+                             beg end))))
+
+;;;###autoload
+(defun agents-send-region (beg end)
+  "Insert a reference to the lines from BEG to END into the input."
+  (interactive "r")
+  (agents-send-file
+   (or (agents--buffer-file)
+       (user-error "Buffer does not visit a file"))
+   (line-number-at-pos beg t)
+   ;; A region of whole lines ends at the start of the next one.
+   (line-number-at-pos (max beg (1- end)) t))
+  (deactivate-mark))
+
+;;;###autoload
+(defun agents-send ()
+  "Send the region, the file or a prompt to an agent session.
+Insert a reference to the region or the file.  In a buffer without a
+file, read a prompt and submit it."
+  (interactive)
+  (cond ((not (agents--buffer-file))
+         (call-interactively #'agents-send-prompt))
+        ((use-region-p)
+         (call-interactively #'agents-send-region))
+        (t
+         (agents-send-file (agents--buffer-file)))))
 
 
 ;;; Menu
@@ -365,10 +394,11 @@ Omit the count if it is 0."
     ("r" "resume" agents-resume)
     ("f" "fork"   agents-fork)]
    ["Send"
-    ("s" "send" agents-send
-     :inapt-if-not (lambda ()
-                     (or (agents-current-session)
-                         (agents--sessions-in (agents--directory)))))]
+    :inapt-if-not (lambda ()
+                    (or (agents-current-session)
+                        (agents--sessions-in (agents--directory))))
+    ("s" "send"   agents-send)
+    ("p" "prompt" agents-send-prompt)]
    ["Options"
     :if (lambda () (length> agents-backends 1))
     ("A" agents--menu-backend)]]

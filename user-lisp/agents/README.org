@@ -23,14 +23,14 @@ The agent keeps its own interface.
 | =agents=        | switch to the project's session, or start one | start a new one, named |
 | =agents-resume= | resume the project's latest conversation      | pick one in the CLI    |
 | =agents-fork=   | fork the latest conversation into a new one   | pick one in the CLI    |
-| =agents-send=   | insert a reference to the region or the file  | add a text and submit  |
+| =agents-send=   | send the region, the file or a prompt         |                        |
 | =agents-menu=   | show the commands and choose the agent        |                        |
 
 #+begin_example
 Agents: emacs (2 sessions)
-Session    Send     Options
- a switch   s send   A agent [claude|codex]
- n new
+Session    Send       Options
+ a switch   s send     A agent [claude|codex]
+ n new      p prompt
  r resume
  f fork
 #+end_example
@@ -41,12 +41,20 @@ Session    Send     Options
 Outside a project, sessions run in =default-directory=.  To end a
 session, kill its buffer and confirm.
 
-=agents-send= inserts a reference, e.g. =@config.org#L10-20=, into the
-prompt, but does not submit it.  In a buffer without a file, it reads a
-text and submits it.  The agent reads the file on disk, so save it first.
+=agents-send= calls one of these commands:
 
-=agents= and =agents-send= use the current buffer's session, else the
-project's only one, else one shown in this frame, else one you pick.
+| Command              | Does                            | When                               |
+|----------------------+---------------------------------+------------------------------------|
+| =agents-send-region= | insert a reference to the lines | in a file buffer, with a region    |
+| =agents-send-file=   | insert a reference to the file  | in a file buffer, without a region |
+| =agents-send-prompt= | read a prompt and submit it     | in a buffer without a file         |
+
+A reference, e.g. =@config.org#L10-20=, is not submitted.  The agent
+reads the file on disk, so save it first.
+
+=agents= and the send commands use the current buffer's session, else one
+shown in this frame.  If there is none, =agents= lets you pick one of the
+project's sessions if it has several; the send commands use the latest.
 
 * Buffers
 
@@ -79,7 +87,7 @@ Agent methods:
 
 ;; Optional.  BEG and END are line numbers, or nil for the whole file.
 (agents-backend-mention BACKEND FILE &optional BEG END)
-;; => "@FILE", a reference for the prompt
+;; => "@FILE", a reference for the input
 #+end_src
 
 Terminal methods:
@@ -129,7 +137,9 @@ Add the agent to the menu:
 - =agents-current-session= — the session of the current buffer
 - =agents-buffer-session= — the session of a buffer, or nil
 - =agents-read-session= — read a session in the minibuffer
-- =agents-send= — send a string to a session
+- =agents-send-prompt= — send a prompt to a session and submit it
+- =agents-send-file= — insert a reference to a file, or to some of its
+  lines
 
 * Configuration
 

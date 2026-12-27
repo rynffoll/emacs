@@ -3781,9 +3781,15 @@ machine api.openai.com login apikey password TOKEN
   :general
   (project-prefix-map
    "a" 'agents-menu)
+  (embark-file-map
+   "@" #'agents-send-file)
+  (embark-general-map
+   "@" #'agents-send-region)
   :init
-  (with-eval-after-load 'project
-    (add-to-list 'project-switch-commands '(agents-menu "Agents") t)))
+  (with-eval-after-load 'embark
+    (add-to-list 'embark-around-action-hooks
+                 '(agents-send-region embark--mark-target)))
+  (add-to-list 'project-switch-commands '(agents-menu "Agents") t))
 #+end_src
 
 ** agents-consult

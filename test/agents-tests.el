@@ -162,7 +162,7 @@
           (should (eq (agents--choose-session) a)))))))
 
 (ert-deftest agents-test-send-mention ()
-  "Interactively, a reference goes to the prompt unsubmitted."
+  "Interactively, a reference goes to the input unsubmitted."
   (agents-tests--with-project
     (agents)
     (agents-tests--in-file "a.el" "1\n2\n3\n4\n"
@@ -183,8 +183,8 @@
         (should-not (region-active-p))
         (should (eq (window-buffer) (current-buffer)))))))
 
-(ert-deftest agents-test-send-text ()
-  "Submit a text; with a prefix argument, put the reference before it."
+(ert-deftest agents-test-send-prompt ()
+  "In a buffer without a file, read a prompt and submit it."
   (agents-tests--with-project
     (agents)
     (setq agents-tests--log nil)
@@ -193,20 +193,40 @@
         (call-interactively #'agents-send)))
     (should (equal agents-tests--log
                    '((return "*proj-agents[claude]*")
-                     (string "*proj-agents[claude]*" "hi "))))
+                     (string "*proj-agents[claude]*" "hi "))))))
+
+(ert-deftest agents-test-send-file ()
+  "A reference to a file is relative inside the project only."
+  (agents-tests--with-project
+    (agents)
     (setq agents-tests--log nil)
-    (agents-tests--in-file "a.el" "1\n"
-      (let ((current-prefix-arg '(4)))
-        (ert-simulate-keys (kbd "h i RET")
-          (call-interactively #'agents-send))))
-    (should (equal agents-tests--log
-                   '((return "*proj-agents[claude]*")
-                     (string "*proj-agents[claude]*" "@a.el hi "))))))
+    (agents-send-file "sub/a.el")
+    (agents-send-file "/b.el")
+    (should (equal (nreverse agents-tests--log)
+                   '((string "*proj-agents[claude]*" "@sub/a.el ")
+                     (string "*proj-agents[claude]*" "@/b.el "))))))
 
 (ert-deftest agents-test-send-without-session ()
-  "Without a session, `agents-send' is an error."
+  "Without a session, sending is an error."
   (agents-tests--with-project
-    (should-error (agents-send "hi") :type 'user-error)))
+    (should-error (agents-send-prompt "hi") :type 'user-error)))
+
+(ert-deftest agents-test-send-never-asks ()
+  "With several sessions and none visible, send to the latest."
+  (agents-tests--with-project
+    (agents)
+    (agents t "two")
+    (cl-letf (((symbol-function 'agents-read-session)
+               (lambda (&rest _) (error "Asked for a session"))))
+      (delete-other-windows)
+      (with-temp-buffer
+        (switch-to-buffer (current-buffer))
+        (setq agents-tests--log nil)
+        (let ((latest (agents-session-buffer (car (agents-sessions)))))
+          (agents-send-file "a.el")
+          (should (equal agents-tests--log
+                         `((string ,(buffer-name latest) "@a.el "))))
+          (should (get-buffer-window latest)))))))
 
 (ert-deftest agents-test-menu ()
   "The menu starts sessions of the default agent, which A changes."
@@ -232,7 +252,10 @@
       (with-temp-buffer
         (execute-kbd-macro (kbd "M-x agents-menu RET a"))
         (should (agents-buffer-session (window-buffer))))
-      (should (length= (agents-sessions) 1)))))
+      (should (length= (agents-sessions) 1))
+      (setq agents-tests--log nil)
+      (execute-kbd-macro (kbd "M-x agents-menu RET p h i RET"))
+      (should (equal (mapcar #'caddr agents-tests--log) '(nil "hi "))))))
 
 (ert-deftest agents-test-menu-heading ()
   "The heading has the project and its session count, unless that is 0."
