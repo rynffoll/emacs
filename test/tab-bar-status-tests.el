@@ -12,6 +12,7 @@
 (require 'ert)
 (require 'cl-lib)
 (require 'tab-bar-status)
+(require 'tab-bar-status-system-taskbar)
 
 (defvar-local tab-bar-status-tests--status nil)
 
@@ -95,6 +96,29 @@ An unknown status shows nothing."
       (should (equal (tab-bar-status-summary (list ta) nil '((error . "E")
                                                              (flag . "F")))
                      "E¹ F¹")))))
+
+(ert-deftest tab-bar-status-test-system-taskbar-badge ()
+  "The badge shows emoji, or the indicator of a status without one.
+A dimmed status shows its second emoji."
+  (tab-bar-status-tests--with
+      ((a "/work/a/" '(:status working))
+       (b "/work/a/" '(:status done)))
+    (let* ((tab (tab-bar-status-tests--tab 'tab "a" "/work/a/"))
+           (tab-bar-tabs-function (lambda (&optional _frame) (list tab)))
+           (tab-bar-status-alist '((working "●" shadow)
+                                   (done    "✓" success)))
+           (tab-bar-status-system-taskbar-badge-alist '((working "⚪" "⚫")))
+           (dimmed nil)
+           badge)
+      (cl-letf (((symbol-function 'get-mru-frames) (lambda (&rest _) '(nil)))
+                ((symbol-function 'blinker-dimmed-p) (lambda () dimmed))
+                ((symbol-function 'system-taskbar-badge)
+                 (lambda (value) (setq badge value))))
+        (tab-bar-status-system-taskbar--badge)
+        (should (equal badge "⚪¹ ✓¹"))
+        (setq dimmed t)
+        (tab-bar-status-system-taskbar--badge)
+        (should (equal badge "⚫¹ ✓¹"))))))
 
 (ert-deftest tab-bar-status-test-group-format ()
   "A folded group counts its tabs' statuses; an open one does not."

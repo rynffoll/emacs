@@ -1634,32 +1634,6 @@ Related issues:
 (use-package link-hint)
 
 (use-package ghostel
-  :preface
-  (defun +ghostel-switch-to-buffer (buffer)
-    "Switch to terminal BUFFER in its project's tab."
-    (when (buffer-live-p buffer)
-      (condition-case nil
-          (tab-bar-project-select (buffer-local-value 'default-directory buffer))
-        (user-error nil))             ; not in a project: stay in this tab
-      (if-let* ((win (get-buffer-window buffer)))
-          (select-window win)
-        (pop-to-buffer buffer))))
-  (defun +ghostel-notify-macos (title body)
-    ;; Needs a GUI Emacs.app frame; a click shows the terminal.
-    (when (and (fboundp 'macos-notifications-notify)
-               (seq-some (lambda (f) (eq (window-system f) 'ns)) (frame-list)))
-      (let* ((title (if (seq-empty-p title) (buffer-name) title))
-             (p (project-current))
-             (summary (if p (concat (project-name p) ": " title) title)))
-        (macos-notifications-notify
-         :title summary :body body
-         :on-action (let ((buffer (current-buffer)))
-                      (lambda (_id _key)
-                        (+ghostel-switch-to-buffer buffer)
-                        (select-frame-set-input-focus (selected-frame))))))))
-  (defun +ghostel-notify-taskbar (_title _body)
-    (when (fboundp 'system-taskbar-attention)
-      (system-taskbar-attention 'critical)))
   :init
   (setq ghostel-shell "/opt/homebrew/bin/fish")
   (setq ghostel-macos-login-shell nil)
@@ -1667,8 +1641,6 @@ Related issues:
         '("C-c" "C-x" "C-u" "C-h" "M-x" "M-:" "C-\\" ;; default
           "M-`" "M-~" ;; popbuf-side
           ))
-  (setq ghostel-notification-functions '(+ghostel-notify-taskbar
-                                         +ghostel-notify-macos))
   (setq ghostel-status-mode-line-labels 'words)
   :config
   (add-to-list 'ghostel-eval-cmds '("magit-status-setup-buffer" magit-status-setup-buffer)))
@@ -1729,6 +1701,12 @@ Related issues:
   :ensure nil
   :hook
   (after-init-hook . tab-bar-ghostel-mode))
+
+(use-package ghostel-x
+  :ensure nil
+  :init
+  (setq ghostel-notification-functions '(ghostel-x-notify-taskbar
+                                         ghostel-x-notify-macos)))
 
 (use-package vc
   :ensure nil

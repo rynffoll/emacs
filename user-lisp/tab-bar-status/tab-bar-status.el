@@ -3,7 +3,7 @@
 ;; Copyright (C) 2026  Ruslan Kamashev
 
 ;; Author: Ruslan Kamashev
-;; Version: 0.2
+;; Version: 0.1
 ;; Package-Requires: ((emacs "31.1") (tab-bar-project "0.1") (blinker "0.1"))
 ;; Keywords: convenience, tools
 ;; URL: https://github.com/rynffoll/emacs
@@ -84,11 +84,11 @@ Called with the tab and the buffer's `default-directory'."
     (done    "●" success)
     (error   "●" error)
     (flag    "⚑" error))
-  "Alist of statuses (STATUS STRING FACE).
+  "Alist of statuses (STATUS INDICATOR FACE).
 Statuses, and the tabs and messages that have them, are listed in the
-order of this alist.  STRING and FACE make the indicator of STATUS; a
-status without STRING has none.  A status not listed here shows
-nothing.  Call `tab-bar-status-update' after a change."
+order of this alist.  INDICATOR is a string shown in FACE, or nil for
+none.  A status not listed here shows nothing.  Call
+`tab-bar-status-update' after a change."
   :type '(repeat (list (symbol :tag "Status")
                        (choice (const :tag "No indicator" nil) string)
                        (choice (const :tag "No face" nil) face)))
@@ -173,8 +173,8 @@ They are in the order of `tab-bar-status-alist'.  TAB-ENTRIES are
 TAB's elements of `tab-bar-status--entries'."
   (let ((statuses (append (tab-bar-status--marks tab)
                           (mapcar #'tab-bar-status--of tab-entries))))
-    (seq-keep (pcase-lambda (`(,status ,string))
-                (and string (memq status statuses) status))
+    (seq-keep (pcase-lambda (`(,status ,indicator))
+                (and indicator (memq status statuses) status))
               tab-bar-status-alist)))
 
 (defun tab-bar-status--superscript (n)
@@ -185,11 +185,11 @@ TAB's elements of `tab-bar-status--entries'."
 
 (defun tab-bar-status--indicator (status &optional count strings)
   "Return the indicator of STATUS, with COUNT as a superscript if non-nil.
-STRINGS is an alist of statuses and strings that replace their STRING
-in `tab-bar-status-alist'."
-  (pcase-let ((`(,string ,face) (alist-get status tab-bar-status-alist)))
+STRINGS is an alist of statuses and strings to show instead of their
+indicators."
+  (pcase-let ((`(,indicator ,face) (alist-get status tab-bar-status-alist)))
     (apply #'propertize
-           (concat (or (alist-get status strings) string)
+           (concat (or (alist-get status strings) indicator)
                    (and count (tab-bar-status--superscript count)))
            'face face
            (and count
@@ -304,9 +304,9 @@ Backends call this when a status changes, or when
 (defun tab-bar-status-summary (tabs &optional face strings)
   "Return the statuses of TABS with counts of tabs, like Flymake's counters.
 If FACE is non-nil, append it to the faces of the whole string.  STRINGS
-is an alist of statuses and strings to show instead of their indicator
-strings.  Indicators of `tab-bar-status-blink-statuses' that a buffer
-of TABS reports blink, their counts do not."
+is an alist of statuses and strings to show instead of their indicators.
+Indicators of `tab-bar-status-blink-statuses' that a buffer of TABS
+reports blink, their counts do not."
   (let ((entries (tab-bar-status--entries))
         counts reported)
     (dolist (tab tabs)
@@ -387,8 +387,8 @@ indicator; marks of the tab are marked \"on\"."
            ;; Own category, or completion UIs annotate the candidates as
            ;; Lisp symbols.
            (completion-table-with-metadata
-            (seq-keep (pcase-lambda (`(,status ,string))
-                        (and string (symbol-name status)))
+            (seq-keep (pcase-lambda (`(,status ,indicator))
+                        (and indicator (symbol-name status)))
                       tab-bar-status-alist)
             '((category . tab-bar-status)
               (affixation-function . tab-bar-status--affixate)

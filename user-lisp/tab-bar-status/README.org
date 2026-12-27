@@ -54,7 +54,7 @@ The ghostel backend is =tab-bar-ghostel=.
 
 * Statuses
 
-=tab-bar-status-alist=, =(STATUS STRING FACE)=; statuses, and the tabs
+=tab-bar-status-alist=, =(STATUS INDICATOR FACE)=; statuses, and the tabs
 and messages that have them, are listed in its order:
 
 | Status    | Indicator | Face      | Color |
@@ -66,13 +66,14 @@ and messages that have them, are listed in its order:
 | =flag=    | ⚑         | =error=   | 🚩    |
 
 /Color/ shows the face as an emoji, for viewers without faces such as
-GitHub; the same emoji are the default taskbar badge strings, see
+GitHub; the taskbar badge has the same emoji by default, see
 [[*System taskbar][System taskbar]].
 
 The =working= indicator blinks after a tab name and in the summary, see
-=tab-bar-status-blink-statuses=: =blinker= hides it, or dims it to the
-color of =blinker-blend=, every =blinker-interval= seconds; its count
-does not blink, nor does a mark: only a status that a buffer reports.
+=tab-bar-status-blink-statuses=.  It blinks only if a buffer reports the
+status: marks and counts do not blink.  =blinker= hides the indicator, or
+dims it to the color of =blinker-blend=, and restores it in turn, every
+=blinker-interval= seconds.
 
 A status lives as long as its backend reports it: a terminal's =done=
 goes when ghostel drops the record.  A mark lives on its tab until
@@ -117,10 +118,9 @@ they return early for buffers they do not handle.
 | badge    | summary of all tabs, per =tab-bar-status-system-taskbar-badge-alist= |
 | progress | mean progress of all buffers                                         |
 
-The badge has no faces, so it shows a colored string per status, ⚪ 🟡
-🟢 🔴 🚩 by default, or the indicator string.  A blinking status
-alternates with its string in
-=tab-bar-status-system-taskbar-blink-alist=, ⚫ for =working=.
+The badge has no faces, so it shows an emoji per status, ⚪ 🟡 🟢 🔴 🚩
+by default, or the indicator if the status has none.  A second emoji is
+for blinking, ⚫ for =working=.
 
 * Configuration
 
@@ -148,11 +148,12 @@ alternates with its string in
   (after-init-hook . tab-bar-status-system-taskbar-mode))
 #+end_src
 
-| Option                          | Meaning                                                                      |
-|---------------------------------+------------------------------------------------------------------------------|
-| =tab-bar-status-functions=      | backends: buffer → status report                                             |
-| =tab-bar-status-tab-predicate=  | tab and buffer directory → status shows on tab                               |
-| =tab-bar-status-alist=          | statuses: indicator string and face, order                                   |
-| =tab-bar-status-change-hook=    | run by =tab-bar-status-update=                                               |
-| =tab-bar-status-blink-statuses= | statuses whose indicator blinks on a tab and in the summary                  |
-| =tab-bar-status-blink-hook=     | run on each blink; rebuild blinking text outside buffers, e.g. a header line |
+| Option                                      | Meaning                                                                      |
+|---------------------------------------------+------------------------------------------------------------------------------|
+| =tab-bar-status-functions=                  | backends: buffer → status report                                             |
+| =tab-bar-status-tab-predicate=              | tab and buffer directory → status shows on tab                               |
+| =tab-bar-status-alist=                      | statuses: indicator and face, order                                          |
+| =tab-bar-status-change-hook=                | run by =tab-bar-status-update=                                               |
+| =tab-bar-status-blink-statuses=             | statuses whose indicator blinks on a tab and in the summary                  |
+| =tab-bar-status-blink-hook=                 | run on each blink; rebuild blinking text outside buffers, e.g. a header line |
+| =tab-bar-status-system-taskbar-badge-alist= | badge: emoji per status, a second one for blinking                           |

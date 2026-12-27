@@ -26,11 +26,9 @@
 ;;   (system-taskbar-mode 1)
 ;;   (tab-bar-status-system-taskbar-mode 1)
 ;;
-;; The taskbar badge shows the summary of all tabs, with the strings of
+;; The taskbar badge shows the summary of all tabs, with the emoji of
 ;; `tab-bar-status-system-taskbar-badge-alist', since the badge has no
-;; faces; the progress indicator shows the mean progress of all buffers.
-;; A blinking status alternates its string with the one in
-;; `tab-bar-status-system-taskbar-blink-alist'.
+;; faces.  The progress indicator shows the mean progress of all buffers.
 
 ;;; Code:
 
@@ -40,39 +38,31 @@
 
 
 (defcustom tab-bar-status-system-taskbar-badge-alist
-  '((working . "⚪")
-    (blocked . "🟡")
-    (done    . "🟢")
-    (error   . "🔴")
-    (flag    . "🚩"))
-  "Alist of statuses and their strings in the taskbar badge.
-The badge has no faces, so a colored string tells the statuses apart.
-A status not listed here shows its indicator string from
-`tab-bar-status-alist'."
-  :type '(alist :key-type (symbol :tag "Status") :value-type string)
-  :group 'tab-bar-status)
-
-(defcustom tab-bar-status-system-taskbar-blink-alist
-  '((working . "⚫"))
-  "Alist of statuses and their strings while `blinker-dimmed-p'.
-A status of `tab-bar-status-blink-statuses' not listed here does not
-blink in the badge."
-  :type '(alist :key-type (symbol :tag "Status") :value-type string)
+  '((working "⚪" "⚫")
+    (blocked "🟡")
+    (done    "🟢")
+    (error   "🔴")
+    (flag    "🚩"))
+  "Alist of statuses (STATUS EMOJI [DIMMED-EMOJI]) for the taskbar badge.
+The badge has no faces, so EMOJI tells the statuses apart.  DIMMED-EMOJI
+alternates with it while any status blinks, see
+`tab-bar-status-blink-statuses'.  A status not listed here shows its
+indicator from `tab-bar-status-alist'."
+  :type '(alist :key-type (symbol :tag "Status")
+                :value-type (repeat (string :tag "Emoji")))
   :group 'tab-bar-status)
 
 
 (defun tab-bar-status-system-taskbar--badge ()
   "Display the summary of all tabs in the taskbar badge.
 This is for use in `tab-bar-status-blink-hook' too."
-  (let ((badge (substring-no-properties
-                (tab-bar-status-summary
-                 (seq-mapcat tab-bar-tabs-function (get-mru-frames t t))
-                 nil
-                 (if (blinker-dimmed-p)
-                     (append tab-bar-status-system-taskbar-blink-alist
-                             tab-bar-status-system-taskbar-badge-alist)
-                   tab-bar-status-system-taskbar-badge-alist)))))
-    (system-taskbar-badge (and (not (string-empty-p badge)) badge))))
+  (let* ((strings (mapcar
+                   (pcase-lambda (`(,status ,emoji ,dimmed))
+                     (cons status (or (and (blinker-dimmed-p) dimmed) emoji)))
+                   tab-bar-status-system-taskbar-badge-alist))
+         (tabs (seq-mapcat tab-bar-tabs-function (get-mru-frames t t))))
+    (system-taskbar-badge
+     (substring-no-properties (tab-bar-status-summary tabs nil strings)))))
 
 (defun tab-bar-status-system-taskbar--progress ()
   "Display the mean progress of all buffers in the taskbar.
@@ -92,10 +82,8 @@ This is for use in `tab-bar-status-change-hook'."
 (define-minor-mode tab-bar-status-system-taskbar-mode
   "Toggle display of tab statuses and progress in the system taskbar.
 The summary of all tabs is displayed in the taskbar badge, with the
-strings of `tab-bar-status-system-taskbar-badge-alist'; a blinking
-status alternates with `tab-bar-status-system-taskbar-blink-alist'.
-The mean progress of all buffers is displayed in the taskbar progress
-indicator.
+emoji of `tab-bar-status-system-taskbar-badge-alist'.  The mean progress
+of all buffers is displayed in the taskbar progress indicator.
 
 This mode has no effect unless `system-taskbar-mode' is enabled."
   :global t
