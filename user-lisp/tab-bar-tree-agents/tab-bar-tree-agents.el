@@ -4,7 +4,7 @@
 
 ;; Author: Ruslan Kamashev
 ;; Version: 0.1
-;; Package-Requires: ((emacs "31.1") (tab-bar-status "0.1") (tab-bar-tree "0.1") (blinker "0.1"))
+;; Package-Requires: ((emacs "31.1") (agents "0.1") (tab-bar-status "0.1") (tab-bar-tree "0.1") (blinker "0.1"))
 ;; Keywords: tools
 ;; URL: https://github.com/rynffoll/emacs
 
@@ -32,9 +32,9 @@
 ;; to it; on a tab or a group, TAB folds it.  Other buffers of a tab
 ;; keep their `tab-bar-status' messages.
 ;;
-;; Session buffers, their names and transcripts come from
-;; `tab-bar-tree-agents-backend', e.g. that of Claude Code in
-;; tab-bar-tree-agents-claude.el.
+;; The sessions are those of `agents'.  The methods in
+;; tab-bar-tree-agents-claude.el and tab-bar-tree-agents-codex.el read
+;; their transcripts.
 ;;
 ;; The buffer is rendered on events, not on a timer: a status change,
 ;; and a write to the transcript of a working session, which is watched
@@ -45,6 +45,8 @@
 
 ;;; Code:
 
+(require 'agents)
+(require 'parse-time)
 (require 'tab-bar)
 (require 'tab-bar-status)
 (require 'tab-bar-tree)
@@ -68,22 +70,6 @@ STATUS is a key of `tab-bar-status-alist' or `idle'."
   :type '(alist :key-type symbol :value-type string)
   :group 'tab-bar-tree-agents)
 
-(defcustom tab-bar-tree-agents-backend nil
-  "Plist of the functions of the agent running the sessions.
-:buffers     return the session buffers; no arguments.
-:name        return the name of a session buffer, or nil for that of
-             its directory; optional.
-:transcript  return the transcript file of a session buffer, or nil.
-:parse       return the data of transcript FILE of SIZE bytes, a plist:
-             :branch, :model, :title, :prompt, :time of the last entry
-             and :events.  :events is the last
-             `tab-bar-tree-agents-max-events' events, oldest first.  An
-             event is (TIME STATUS TOOL LABEL): TIME is a string, STATUS
-             `done', `error' or `model'.
-E.g. `tab-bar-tree-agents-claude-backend'."
-  :type '(plist :key-type symbol :value-type function)
-  :group 'tab-bar-tree-agents)
-
 (defcustom tab-bar-tree-agents-tab-color-function nil
   "Function returning the color of the names of a tab's sessions, or nil.
 Called with TAB and its number I, from 1.  For example,
@@ -98,7 +84,7 @@ Called with TAB and its number I, from 1.  For example,
 
 (defvar tab-bar-tree-agents--data-cache (make-hash-table :test #'equal)
   "Hash table of transcript files and their (SIZE . DATA).
-DATA is the value of :parse of `tab-bar-tree-agents-backend'.")
+DATA is the value of `tab-bar-tree-agents-parse-transcript'.")
 
 (defvar tab-bar-tree-agents--watches nil
   "Alist of (BUFFER . WATCH) for the transcripts of working sessions.")
@@ -110,34 +96,110 @@ DATA is the value of :parse of `tab-bar-tree-agents-backend'.")
   "Timer that runs `tab-bar-tree-agents-transcript-change-hook', or nil.")
 
 
-;;; Backend
+;;; Agents
 
-(defun tab-bar-tree-agents--call-backend (key &rest args)
-  "Call the function KEY of `tab-bar-tree-agents-backend' with ARGS.
-Return nil if the backend has none."
-  (when-let* ((fn (plist-get tab-bar-tree-agents-backend key)))
-    (apply fn args)))
+;; An agent is a symbol of `agents-backends'.  Its methods are in the
+;; library tab-bar-tree-agents-SYMBOL, loaded for its first session.
 
+(cl-defgeneric tab-bar-tree-agents-transcript-file (_backend _session)
+  "Return the transcript file of SESSION, an `agents-session' of BACKEND.
+Return nil, the default, if there is none."
+  nil)
 
+(cl-defgeneric tab-bar-tree-agents-parse-transcript (backend file size)
+  "Return the data of transcript FILE of SIZE bytes, written by BACKEND.
+That is a plist: :branch, :model, :title, :prompt, :time of the last
+entry and :events, the last `tab-bar-tree-agents-max-events' events,
+oldest first.  An event is (TIME STATUS TOOL LABEL): TIME is a string,
+STATUS `done', `error' or `model'.")
+
+(defun tab-bar-tree-agents--transcript-file (buffer)
+  "Return the transcript file of the session in BUFFER, or nil."
+  (let* ((session (agents-buffer-session buffer))
+         (backend (agents-session-backend session)))
+    (require (intern (format "tab-bar-tree-agents-%s" backend)) nil t)
+    (tab-bar-tree-agents-transcript-file backend session)))
+
+
 ;;; Transcripts
 
-(defun tab-bar-tree-agents--cached (table key stamp compute)
-  "Return the value of KEY in TABLE if it is cached for STAMP.
-Else cache and return the value of COMPUTE, called with no arguments.
-TABLE maps keys to (STAMP . VALUE)."
-  (let ((cached (gethash key table)))
-    (if (equal (car cached) stamp)
-        (cdr cached)
-      (cdr (puthash key (cons stamp (funcall compute)) table)))))
+(defconst tab-bar-tree-agents--tail-bytes (* 768 1024)
+  "Bytes read from the end of a transcript.")
+
+(defun tab-bar-tree-agents--parse-time (stamp)
+  "Return the time of ISO 8601 STAMP, or nil."
+  (and stamp (ignore-errors (parse-iso8601-time-string stamp))))
+
+(defun tab-bar-tree-agents--transcript-entries (file size)
+  "Return the JSON entries at the end of FILE, oldest first.
+SIZE is the size of FILE in bytes."
+  (let (entries)
+    (with-temp-buffer
+      ;; Read bytes: the tail can start inside a character.
+      ;; `json-parse-buffer' decodes UTF-8.
+      (set-buffer-multibyte nil)
+      (insert-file-contents-literally
+       file nil (max 0 (- size tab-bar-tree-agents--tail-bytes)) size)
+      (goto-char (point-min))
+      ;; Skip the first line: the tail can start in it.
+      (when (> size tab-bar-tree-agents--tail-bytes)
+        (forward-line 1))
+      (while (not (eobp))
+        (let ((end (line-end-position)))
+          (when (> end (point))
+            (condition-case nil
+                (push (json-parse-buffer :object-type 'alist :array-type 'list
+                                         :null-object nil :false-object nil)
+                      entries)
+              (json-error nil)))
+          (goto-char (min (point-max) (1+ end))))))
+    (nreverse entries)))
+
+(defun tab-bar-tree-agents--first-line (string)
+  "Return the first line of STRING, with pasted content as \"[paste]\"."
+  (let ((string (string-trim
+                 (if (string-search "<pasted_content" string)
+                     (replace-regexp-in-string
+                      (rx "<pasted_content" (* (not ">")) ">" (*? anything)
+                          (or "</pasted_content>" eos))
+                      "[paste] " string)
+                   string))))
+    (string-trim (substring string 0 (string-search "\n" string)))))
+
+(defun tab-bar-tree-agents--prompt-p (text)
+  "Return non-nil if TEXT of a user entry is a prompt."
+  ;; A leading tag marks injected text, e.g. command output or
+  ;; reminders.  A paste is user text.
+  (and (stringp text)
+       (or (not (string-prefix-p "<" text))
+           (string-prefix-p "<pasted_content" text))))
+
+(defun tab-bar-tree-agents--latest-events (events)
+  "Return the :events of a transcript from EVENTS, the latest first.
+The time of each of EVENTS is an ISO 8601 stamp, or nil if unknown."
+  ;; PERF: Format the times once here, not on each render.
+  (mapcar (pcase-lambda (`(,stamp . ,rest))
+            (cons (if-let* ((time (tab-bar-tree-agents--parse-time stamp)))
+                      (format-time-string "%T" time)
+                    "--:--:--")
+                  rest))
+          (nreverse (take tab-bar-tree-agents-max-events events))))
 
 (defun tab-bar-tree-agents--transcript-data (buffer)
   "Return the parsed transcript of the session in BUFFER, or nil."
-  (when-let* ((file (tab-bar-tree-agents--call-backend :transcript buffer))
+  (when-let* ((file (tab-bar-tree-agents--transcript-file buffer))
               (size (file-attribute-size (file-attributes file))))
-    ;; Key on size: a transcript only grows.
-    (tab-bar-tree-agents--cached
-     tab-bar-tree-agents--data-cache file size
-     (lambda () (tab-bar-tree-agents--call-backend :parse file size)))))
+    (let ((cached (gethash file tab-bar-tree-agents--data-cache)))
+      ;; Key on size: a transcript only grows.
+      (if (eql (car cached) size)
+          (cdr cached)
+        (cdr (puthash file
+                      (cons size
+                            (tab-bar-tree-agents-parse-transcript
+                             (agents-session-backend
+                              (agents-buffer-session buffer))
+                             file size))
+                      tab-bar-tree-agents--data-cache))))))
 
 
 ;;; Sessions
@@ -163,10 +225,12 @@ Sessions without a tab come last.  ENTRIES is the value of
                       (list :buffer buffer :status status :message message
                             :data (tab-bar-tree-agents--transcript-data buffer)
                             :tab (and i (nth (1- i) tabs)) :i i)))
-                  (tab-bar-tree-agents--call-backend :buffers)))
+                  (mapcar #'agents-session-buffer (agents-sessions))))
         :key (lambda (row)
                (list (or (plist-get row :i) most-positive-fixnum)
-                     (tab-bar-tree-agents--session-name (plist-get row :buffer))))))
+                     (tab-bar-tree-agents--session-name (plist-get row :buffer))
+                     ;; Sessions can have the same name.
+                     (buffer-name (plist-get row :buffer))))))
 
 (defun tab-bar-tree-agents--status-counts (rows)
   "Return an alist of (STATUS . COUNT) for ROWS."
@@ -175,11 +239,11 @@ Sessions without a tab come last.  ENTRIES is the value of
       (incf (alist-get (plist-get row :status) counts 0)))))
 
 (defun tab-bar-tree-agents--session-name (buffer)
-  "Return the session name of BUFFER.
-That is the name from the backend, else the name of its directory."
-  (or (tab-bar-tree-agents--call-backend :name buffer)
-      (file-name-nondirectory
-       (directory-file-name (buffer-local-value 'default-directory buffer)))))
+  "Return the name to show for the session in BUFFER, e.g. \"claude:test\"."
+  (let* ((session (agents-buffer-session buffer))
+         (backend (symbol-name (agents-session-backend session)))
+         (name (agents-session-name session)))
+    (if name (concat backend ":" name) backend)))
 
 (defun tab-bar-tree-agents--status (buffer entries)
   "Return (STATUS . MESSAGE) of the session in BUFFER, from ENTRIES.
@@ -239,7 +303,7 @@ COLUMNS is a plist of the :branch and :model widths."
   ;; Pad on the left to align the columns to the right edge.
   (concat (tab-bar-tree-agents--fit (or (plist-get data :branch) "")
                                     (plist-get columns :branch) t)
-          "  "
+          "    "
           (tab-bar-tree-agents--fit (tab-bar-tree-agents--format-model data)
                                     (plist-get columns :model) t)))
 
@@ -295,7 +359,7 @@ Stop all other watches."
                     tab-bar-tree-agents--watches))
   (dolist (buffer buffers)
     (when-let* (((not (assq buffer tab-bar-tree-agents--watches)))
-                (file (tab-bar-tree-agents--call-backend :transcript buffer))
+                (file (tab-bar-tree-agents--transcript-file buffer))
                 ((file-exists-p file)))
       (push (cons buffer (file-notify-add-watch
                           file '(change) #'tab-bar-tree-agents--notify-handler))
@@ -392,9 +456,12 @@ The color is that of `tab-bar-tree-agents-tab-color-function'."
 
 (defun tab-bar-tree-agents--status-x ()
   "Return the x in pixels of the status column.
-The column is after the widest label of a tab with one line, and after
-the widest session name under a tab."
+The column is after the widest label of a tab with one line, the widest
+session name under a tab and the times of the events."
   (let ((indentation (tab-bar-tree-indentation))
+        (time-width (tab-bar-tree-node-text-width "00:00:00"))
+        (marker-width (tab-bar-tree-node-text-width
+                       (car tab-bar-tree-fold-markers)))
         widths)
     (seq-do-indexed
      (lambda (tab index)
@@ -403,14 +470,18 @@ the widest session name under a tab."
               (group (funcall tab-bar-tab-group-function tab)))
          (when (and rows (tab-bar-tree-group-open-p group))
            (let* ((label (tab-bar-tree-agents--tab-label tab i rows))
-                  (line (if group (concat indentation label) label)))
+                  (line (if group (concat indentation label) label))
+                  (x (tab-bar-tree-child-x line)))
              (if (or (length= rows 1) (not (tab-bar-tree-tab-open-p i)))
-                 (push (string-pixel-width line (current-buffer)) widths)
-               (let ((x (tab-bar-tree-child-x line)))
-                 (dolist (row rows)
-                   (push (+ x (tab-bar-tree-node-text-width
-                               (tab-bar-tree-agents--format-session-name row)))
-                         widths))))))))
+                 (progn
+                   (push (string-pixel-width line (current-buffer)) widths)
+                   (push (+ x time-width) widths))
+               ;; The events are one level below the sessions.
+               (push (+ x marker-width time-width) widths)
+               (dolist (row rows)
+                 (push (+ x (tab-bar-tree-node-text-width
+                             (tab-bar-tree-agents--format-session-name row)))
+                       widths)))))))
      (funcall tab-bar-tabs-function))
     (+ (apply #'max 0 widths)
        (tab-bar-tree-node-text-width "  "))))

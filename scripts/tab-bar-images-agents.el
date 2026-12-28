@@ -19,14 +19,14 @@
     ((tab 0 (("  " pad) ("1 *scratch*" fg)) nil)
      (current 0 (("⌵ " marker) ("2 emacs" 15))
               "tab, several sessions: a node each")
-     (node 2 (("› " marker) ("emacs" 15) ("●" done 15)
+     (node 2 (("› " marker) ("claude" 15) ("●" done 15)
               ("Emacs doctor skill" message 16.71)
               ("master  opus-5-5" node right))
            "session: name · status · title, italic · branch model")
-     (node 2 (("› " marker) ("emacs:test" 15) ("●" working 15)
+     (node 2 (("› " marker) ("claude:test" 15) ("●" working 15)
               ("1 shell still running" text 16.71)
               ("master  opus-5-5" node right))
-           "a second session: emacs:test, from *claude-code[emacs:test]*")
+           "a second session, named \"test\"")
      (tab 0 (("› " marker) ("3 notes" 5) ("·" idle 15)
              ("Release notes draft" message 16.71) ("opus-5-5" node right))
           "tab, 1 session: on its line, tab-bar-tree-agents--tab-name-format")
@@ -53,7 +53,7 @@
     (("columns" "x :time :status :message :end — tab-bar-tree-agents--layout")
      ("session" "tab-bar-tree-agents-session BUFFER: RET visits, TAB its events")
      ("folded" "a folded tab with sessions: the most urgent, \"name: message ⁺N\"")
-     ("data" "tab-bar-tree-agents-backend: :buffers :name :transcript :parse"))
+     ("data" "tab-bar-tree-agents-transcript-file, -parse-transcript"))
     "tab-bar-tree-agents-render → tab-bar-tree-render with"
     ("tab-bar-tree-tab-nodes-function   tab-bar-tree-agents--tab-nodes"
      "tab-bar-tab-name-format-function  tab-bar-tree-agents--tab-name-format"

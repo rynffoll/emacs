@@ -18,12 +18,21 @@ Other buffers of a tab keep their =tab-bar-status= messages.
 | session | name, status, title, branch and model                    |
 | event   | time, status, tool and label, the latest of its session  |
 
-* Backend
+* Agents
 
-=tab-bar-tree-agents-backend= is a plist of the functions of the agent
-running the sessions: =:buffers=, =:name=, =:transcript= and =:parse=.
-=tab-bar-tree-agents-claude-backend=, in =tab-bar-tree-agents-claude.el=,
-is that of Claude Code in claude-code-ide.
+The sessions are those of =agents=, shown as =claude=, =codex= or, with a
+name, =claude:test=.  The title, branch, model and events come from the
+transcript, read by the methods of the agent, in
+=tab-bar-tree-agents-claude.el= and =tab-bar-tree-agents-codex.el=:
+
+#+begin_src emacs-lisp
+(tab-bar-tree-agents-transcript-file BACKEND SESSION)
+;; => a file, or nil, the default
+(tab-bar-tree-agents-parse-transcript BACKEND FILE SIZE)
+;; => (:branch :model :title :prompt :time :events)
+#+end_src
+
+Without them, a session shows only its name, status and message.
 
 * Configuration
 
@@ -31,12 +40,6 @@ is that of Claude Code in claude-code-ide.
 (use-package tab-bar-tree-agents
   :config
   (setq tab-bar-tree-agents-tab-color-function #'tab-bar-theme-tab-color))
-
-(use-package tab-bar-tree-agents-claude
-  :after tab-bar-tree-agents
-  :demand t
-  :config
-  (setq tab-bar-tree-agents-backend tab-bar-tree-agents-claude-backend))
 #+end_src
 
 =tab-bar-tree-agents= shows the buffer; =tab-bar-tree-agents-render=

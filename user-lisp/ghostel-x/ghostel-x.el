@@ -28,9 +28,13 @@
 ;; - `ghostel-x-notify-macos' shows a macOS notification with the status
 ;;   of the terminal; a click goes to the terminal in its project's tab;
 ;; - `ghostel-x-notify-taskbar' flashes the icon in the taskbar.
+;;
+;; `ghostel-x-send-escape' sends Escape to the terminal.  Bind it if
+;; Emacs keeps the Escape key, e.g. for evil.
 
 ;;; Code:
 
+(require 'ghostel)
 (require 'ghostel-status)
 (require 'project)
 (require 'seq)
@@ -73,6 +77,12 @@ precedes BODY.  Do nothing without a macOS GUI frame."
 (defun ghostel-x-notify-taskbar (_title _body)
   "Flash the taskbar icon until Emacs gets the focus."
   (system-taskbar-attention 'critical))
+
+;;;###autoload
+(defun ghostel-x-send-escape ()
+  "Send Escape to the terminal in the current buffer."
+  (interactive)
+  (ghostel-send-key "escape"))
 
 (provide 'ghostel-x)
 ;;; ghostel-x.el ends here

@@ -1,4 +1,4 @@
-;;; tab-bar-tree-agents-claude.el --- Claude Code backend -*- lexical-binding: t; -*-
+;;; tab-bar-tree-agents-claude.el --- Claude Code transcripts -*- lexical-binding: t; -*-
 
 ;; Copyright (C) 2026  Ruslan Kamashev
 
@@ -23,12 +23,9 @@
 
 ;;; Commentary:
 
-;; The Claude Code sessions of claude-code-ide as a
-;; `tab-bar-tree-agents-backend':
+;; The transcripts of Claude Code for `tab-bar-tree-agents'.
 ;;
-;;   (setq tab-bar-tree-agents-backend tab-bar-tree-agents-claude-backend)
-;;
-;; The transcript is found through the CLI's pid:
+;; A transcript is found through the CLI's pid:
 ;; ~/.claude/sessions/PID.json names the session, whose transcript is
 ;; ~/.claude/projects/*/SESSION.jsonl.  Both are internal files of
 ;; Claude Code.
@@ -36,122 +33,75 @@
 ;;; Code:
 
 (require 'tab-bar-tree-agents)
-(require 'parse-time)
-
-(declare-function claude-code-ide-mcp-session-buffer "claude-code-ide-mcp" (session))
-(declare-function claude-code-ide-mcp-session-cli-pid "claude-code-ide-mcp" (session))
-(defvar claude-code-ide-mcp--sessions)
-(defvar claude-code-ide--session)
-
-(defconst tab-bar-tree-agents-claude--tail-bytes (* 768 1024)
-  "Bytes read from the end of a transcript.")
 
 (defvar tab-bar-tree-agents-claude--transcripts (make-hash-table :test #'equal)
   "Hash table of session ids and their transcript files.")
 
-(defvar tab-bar-tree-agents-claude--session-ids (make-hash-table)
-  "Hash table of CLI pids and their (MTIME . ID).
-ID is the session id in ~/.claude/sessions/PID.json, MTIME the time of
-that file.")
-
-
-;;; Sessions
-
-(defun tab-bar-tree-agents-claude-buffers ()
-  "Return the buffers of the claude-code-ide sessions."
-  ;; PERF: Read the session registry, not each buffer.
-  (when (boundp 'claude-code-ide-mcp--sessions)
-    (seq-filter #'buffer-live-p
-                (mapcar #'claude-code-ide-mcp-session-buffer
-                        (hash-table-values claude-code-ide-mcp--sessions)))))
-
-(defun tab-bar-tree-agents-claude--pid (buffer)
-  "Return the pid of the CLI of the session in BUFFER, or nil."
-  (when-let* (((fboundp 'claude-code-ide-mcp-session-cli-pid))
-              (session (buffer-local-value 'claude-code-ide--session buffer)))
-    (claude-code-ide-mcp-session-cli-pid session)))
-
-(defun tab-bar-tree-agents-claude-name (buffer)
-  "Return the name in brackets in the name of BUFFER, or nil.
-For a second session in a project, e.g. \"emacs:test\"."
-  (let ((name (buffer-name buffer)))
-    (and name
-         (string-match (rx "[" (group (+ (not "]"))) "]") name)
-         (match-string 1 name))))
-
-
-;;; Transcripts
+
+;;; Session files
 
 (defconst tab-bar-tree-agents-claude--sessions-directory "~/.claude/sessions/"
   "Directory of the session files of Claude Code, PID.json.")
 
-(defun tab-bar-tree-agents-claude--read-json (file)
-  "Return the JSON object in FILE as an alist."
-  (with-temp-buffer
-    (insert-file-contents file)
-    (json-parse-buffer :object-type 'alist)))
+(defun tab-bar-tree-agents-claude--session-data (pid)
+  "Return the session file of the CLI with PID as an alist, or nil."
+  (ignore-errors
+    (with-temp-buffer
+      (insert-file-contents
+       (expand-file-name (format "%d.json" pid)
+                         tab-bar-tree-agents-claude--sessions-directory))
+      (json-parse-buffer :object-type 'alist))))
 
-(defun tab-bar-tree-agents-claude--session-id (pid)
-  "Return the id of the session of the CLI with PID, or nil."
-  (when-let* ((file (expand-file-name (format "%d.json" pid)
-                                      tab-bar-tree-agents-claude--sessions-directory))
-              (mtime (file-attribute-modification-time (file-attributes file))))
-    ;; Key on mtime: Claude Code rewrites the file when the id changes.
-    (tab-bar-tree-agents--cached
-     tab-bar-tree-agents-claude--session-ids pid mtime
-     (lambda ()
-       (alist-get 'sessionId (ignore-errors (tab-bar-tree-agents-claude--read-json file)))))))
+(defun tab-bar-tree-agents-claude--background-session (title directory)
+  "Return the data of the background session TITLE in DIRECTORY, or nil.
+Return nil also if there are several."
+  (let ((found (seq-filter
+                (lambda (data)
+                  (let-alist data
+                    (and (equal .kind "bg")
+                         (equal .name title)
+                         (equal .cwd directory))))
+                (mapcar (lambda (file)
+                          (tab-bar-tree-agents-claude--session-data
+                           (string-to-number (file-name-base file))))
+                        (directory-files
+                         tab-bar-tree-agents-claude--sessions-directory
+                         nil (rx bos (+ digit) ".json" eos))))))
+    (and (length= found 1) (car found))))
 
-(defun tab-bar-tree-agents-claude-transcript (buffer)
-  "Return the transcript file of the session in BUFFER, or nil."
-  (when-let* ((pid (tab-bar-tree-agents-claude--pid buffer))
-              (id (tab-bar-tree-agents-claude--session-id pid)))
+(defun tab-bar-tree-agents-claude--session-id (pid title)
+  "Return the id of the session that the CLI with PID shows, or nil.
+TITLE is the title of its terminal."
+  (when-let* ((data (tab-bar-tree-agents-claude--session-data pid)))
+    (alist-get
+     'sessionId
+     ;; A CLI can show a background session, which runs in another process.
+     ;; Its own file does not tell which one: only the title does.
+     (or (and title
+              (not (equal title (alist-get 'name data)))
+              (tab-bar-tree-agents-claude--background-session
+               title (alist-get 'cwd data)))
+         data))))
+
+
+;;; Transcripts
+
+(cl-defmethod tab-bar-tree-agents-transcript-file ((_backend (eql 'claude))
+                                                   session)
+  "Return the transcript file of Claude Code SESSION, or nil."
+  (when-let* ((pid (agents-session-pid session))
+              (id (tab-bar-tree-agents-claude--session-id
+                   pid (agents-session-title session))))
     ;; A transcript does not move: the cache by id does not go stale.
     (with-memoization (gethash id tab-bar-tree-agents-claude--transcripts)
       (car (file-expand-wildcards
             (expand-file-name (format "~/.claude/projects/*/%s.jsonl" id)))))))
 
-(defun tab-bar-tree-agents-claude--transcript-entries (file size)
-  "Return the JSON entries at the end of FILE, oldest first.
-SIZE is the size of FILE in bytes."
-  (let (entries)
-    (with-temp-buffer
-      ;; Read bytes: the tail can start inside a character.
-      ;; `json-parse-buffer' decodes UTF-8.
-      (set-buffer-multibyte nil)
-      (insert-file-contents-literally
-       file nil (max 0 (- size tab-bar-tree-agents-claude--tail-bytes)) size)
-      (goto-char (point-min))
-      ;; Skip the first line: the tail can start in it.
-      (when (> size tab-bar-tree-agents-claude--tail-bytes)
-        (forward-line 1))
-      (while (not (eobp))
-        (let ((end (line-end-position)))
-          (when (> end (point))
-            (condition-case nil
-                (push (json-parse-buffer :object-type 'alist :array-type 'list
-                                         :null-object nil :false-object nil)
-                      entries)
-              (json-error nil)))
-          (goto-char (min (point-max) (1+ end))))))
-    (nreverse entries)))
-
-(defun tab-bar-tree-agents-claude--first-line (string)
-  "Return the first line of STRING, with pasted content as \"[paste]\"."
-  (let ((string (string-trim
-                 (if (string-search "<pasted_content" string)
-                     (replace-regexp-in-string
-                      (rx "<pasted_content" (* (not ">")) ">" (*? anything)
-                          (or "</pasted_content>" eos))
-                      "[paste] " string)
-                   string))))
-    (string-trim (substring string 0 (string-search "\n" string)))))
-
 (defun tab-bar-tree-agents-claude--tool-label (input cwd)
   "Return the label of a tool call with INPUT.
 A file name in CWD is relative to CWD."
   (let ((file (alist-get 'file_path input)))
-    (tab-bar-tree-agents-claude--first-line
+    (tab-bar-tree-agents--first-line
      (or (alist-get 'description input)
          (alist-get 'summary input)
          (alist-get 'question (car (alist-get 'questions input)))
@@ -168,26 +118,13 @@ A file name in CWD is relative to CWD."
          (seq-find #'stringp (mapcar #'cdr input))
          ""))))
 
-(defun tab-bar-tree-agents-claude--prompt-p (text)
-  "Return non-nil if TEXT of a user entry is a prompt."
-  ;; A leading tag marks injected text, e.g. command output or
-  ;; reminders.  A paste is user text.
-  (and (stringp text)
-       (or (not (string-prefix-p "<" text))
-           (string-prefix-p "<pasted_content" text))))
-
-(defun tab-bar-tree-agents-claude--parse-time (stamp)
-  "Return the time of ISO 8601 STAMP, or nil."
-  (and stamp (ignore-errors (parse-iso8601-time-string stamp))))
-
-(defun tab-bar-tree-agents-claude-parse (file size)
-  "Return the data of transcript FILE of SIZE bytes.
-As :parse of `tab-bar-tree-agents-backend'.  The model has no
-\"claude-\" prefix.  The TIME of an event is \"%T\", or \"--:--:--\" if
-unknown."
+(cl-defmethod tab-bar-tree-agents-parse-transcript ((_backend (eql 'claude))
+                                                    file size)
+  "Return the data of Claude Code transcript FILE of SIZE bytes.
+The model has no \"claude-\" prefix."
   (let ((tools (make-hash-table :test #'equal))
         branch model time title custom-title prompt events)
-    (dolist (entry (tab-bar-tree-agents-claude--transcript-entries file size))
+    (dolist (entry (tab-bar-tree-agents--transcript-entries file size))
       (let-alist entry
         ;; isMeta marks injected text, e.g. reminders and peer messages.
         (unless (or .isSidechain (and .isMeta (equal .type "user")))
@@ -205,8 +142,8 @@ unknown."
                (let-alist part
                  (pcase .type
                    ("text"
-                    (when (tab-bar-tree-agents-claude--prompt-p .text)
-                      (setq prompt (tab-bar-tree-agents-claude--first-line .text))
+                    (when (tab-bar-tree-agents--prompt-p .text)
+                      (setq prompt (tab-bar-tree-agents--first-line .text))
                       (push (list time 'done "prompt" prompt) events)))
                    ("tool_result"
                     (when-let* ((.is_error)
@@ -230,22 +167,9 @@ unknown."
                          (push event events))))))))))))
     (list :branch branch
           :model (and model (string-remove-prefix "claude-" model))
-          :time (tab-bar-tree-agents-claude--parse-time time)
+          :time (tab-bar-tree-agents--parse-time time)
           :title (or custom-title title) :prompt prompt
-          ;; PERF: Format the times once here, not on each render.
-          :events (mapcar (pcase-lambda (`(,stamp . ,rest))
-                            (cons (if-let* ((time (tab-bar-tree-agents-claude--parse-time stamp)))
-                                      (format-time-string "%T" time)
-                                    "--:--:--")
-                                  rest))
-                          (nreverse (take tab-bar-tree-agents-max-events events))))))
-
-(defvar tab-bar-tree-agents-claude-backend
-  '( :buffers tab-bar-tree-agents-claude-buffers
-     :name tab-bar-tree-agents-claude-name
-     :transcript tab-bar-tree-agents-claude-transcript
-     :parse tab-bar-tree-agents-claude-parse)
-  "The `tab-bar-tree-agents-backend' of Claude Code in claude-code-ide.")
+          :events (tab-bar-tree-agents--latest-events events))))
 
 (provide 'tab-bar-tree-agents-claude)
 ;;; tab-bar-tree-agents-claude.el ends here

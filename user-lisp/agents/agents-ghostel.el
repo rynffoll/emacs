@@ -55,5 +55,9 @@
   ;; The buffer's process is only a pipe to ghostel's native PTY.
   (buffer-local-value 'ghostel--pid buffer))
 
+(cl-defmethod agents-terminal-title ((_terminal (eql 'ghostel)) buffer)
+  "Return the title of the terminal in BUFFER."
+  (buffer-local-value 'ghostel-title buffer))
+
 (provide 'agents-ghostel)
 ;;; agents-ghostel.el ends here

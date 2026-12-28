@@ -58,19 +58,16 @@
   (file-name-directory (or load-file-name buffer-file-name))
   "Directory of review.el and template.org.")
 
-(defcustom review-send-message "@review.org\n"
+(defcustom review-send-message "@review.org"
   "Message that `review-send' gives to `review-send-function'.
-The default makes Claude Code open review.org.
-
-Keep the trailing newline in the string: it submits the prompt.  The
-file picker of Claude Code takes a Return sent after the text."
+The default makes Claude Code open review.org."
   :type 'string)
 
 (defcustom review-send-function nil
   "Function that hands the review to an agent.
 Called by `review-send' with one argument, `review-send-message',
-after review.org is saved.  Set it to integrate with your agent — e.g. a
-wrapper around claude-code-ide, aider, or gptel."
+after review.org is saved.  It must also submit the message, e.g.
+`agents-send-prompt'."
   :type '(choice (const :tag "None" nil) function))
 
 (defcustom review-capture-template

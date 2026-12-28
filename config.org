@@ -265,7 +265,6 @@
 - [[#llm][LLM]]
   - [[#gptel][gptel]]
   - [[#gptel-magit][gptel-magit]]
-  - [[#claude-code-ide][claude-code-ide]]
   - [[#agents][agents]]
   - [[#agents-consult][agents-consult]]
   - [[#tab-bar-tree-agents][tab-bar-tree-agents]]
@@ -2067,7 +2066,7 @@ The statuses come from the backends of =tab-bar-status=, see
   :init
   (setq project-x-layouts
         '(("dired-side + magit-status"  . (dired-side-toggle magit-project-status))
-          ("magit-status + claude-code" . (magit-project-status claude-code-ide-resume))))
+          ("magit-status + agents"      . (magit-project-status other-window-prefix agents-resume))))
   :config
   (add-to-list 'project-switch-commands '(project-x-open-layout "Layout") t))
 #+end_src
@@ -2703,6 +2702,9 @@ See [[info:flymake#Backend functions][(flymake)Backend functions]] and [[info:em
 ** evil-ghostel
 #+begin_src emacs-lisp
 (use-package evil-ghostel
+  :general
+  (evil-ghostel-mode-map
+   "C-<escape>" 'ghostel-x-send-escape)
   :hook
   (ghostel-mode-hook . evil-ghostel-mode))
 #+end_src
@@ -3651,15 +3653,11 @@ go install github.com/go-delve/delve/cmd/dlv@latest
     "ro" 'review-open
     "rs" 'review-send)
   :init
-  (setq review-send-function #'claude-code-ide-send-prompt)
+  (setq review-send-function #'agents-send-prompt)
   :config
-  (with-eval-after-load 'claude-code-ide-transient
-    (transient-define-prefix +review-menu ()
-      "Code review menu."
-      ["Review"
-       ("s" "Send" review-send)])
-    (transient-append-suffix 'claude-code-ide-menu 'claude-code-ide-debug-menu
-      '("R" "Code Review" +review-menu)))
+  (with-eval-after-load 'agents
+    (transient-append-suffix 'agents-menu 'agents-send-prompt
+      '("R" "review" review-send)))
   (with-eval-after-load 'org-capture
     (add-to-list 'org-capture-templates review-capture-template t))
   (add-hook 'flymake-diagnostic-functions #'review-flymake)
@@ -3726,7 +3724,7 @@ machine api.openai.com login apikey password TOKEN
   (magit-mode-hook . gptel-magit-install))
 #+end_src
 
-** claude-code-ide
+** COMMENT claude-code-ide
 #+begin_src emacs-lisp
 (use-package claude-code-ide
   :vc (:url "https://github.com/manzaltu/claude-code-ide.el" :rev :newest)
@@ -3788,7 +3786,10 @@ machine api.openai.com login apikey password TOKEN
   :init
   (with-eval-after-load 'embark
     (add-to-list 'embark-around-action-hooks
-                 '(agents-send-region embark--mark-target)))
+                 '(agents-send-region embark--mark-target))
+    ;; The prompt is for the session, not the target.
+    (add-to-list 'embark-target-injection-hooks
+                 '(agents-send-region embark--ignore-target)))
   (add-to-list 'project-switch-commands '(agents-menu "Agents") t))
 #+end_src
 
@@ -3816,9 +3817,7 @@ machine api.openai.com login apikey password TOKEN
   (defun +tab-bar-tree-agents-icon (name)
     "Return the codicon NAME as an agent tree icon."
     (require 'nerd-icons)
-    (concat (nerd-icons-codicon name)
-            ;; Terminals: the icon covers the next cell.
-            (propertize " " 'display '(when (display-graphic-p) . ""))))
+    (concat (nerd-icons-codicon name) " "))
   :config
   (setq tab-bar-tree-agents-tab-color-function #'tab-bar-theme-tab-color)
   (setq tab-bar-tree-agents-icon (+tab-bar-tree-agents-icon "nf-cod-copilot"))
@@ -3831,13 +3830,6 @@ machine api.openai.com login apikey password TOKEN
                   (working . "nf-cod-copilot_in_progress")
                   (done . "nf-cod-copilot_success")
                   (idle . "nf-cod-copilot_snooze")))))
-
-(use-package tab-bar-tree-agents-claude
-  :ensure nil
-  :after tab-bar-tree-agents
-  :demand t
-  :config
-  (setq tab-bar-tree-agents-backend tab-bar-tree-agents-claude-backend))
 #+end_src
 
 ** copilot

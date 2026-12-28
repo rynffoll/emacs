@@ -1284,7 +1284,7 @@ Related issues:
   :init
   (setq project-x-layouts
         '(("dired-side + magit-status"  . (dired-side-toggle magit-project-status))
-          ("magit-status + claude-code" . (magit-project-status claude-code-ide-resume))))
+          ("magit-status + agents"      . (magit-project-status other-window-prefix agents-resume))))
   :config
   (add-to-list 'project-switch-commands '(project-x-open-layout "Layout") t))
 
@@ -1681,6 +1681,9 @@ Related issues:
   :after org)
 
 (use-package evil-ghostel
+  :general
+  (evil-ghostel-mode-map
+   "C-<escape>" 'ghostel-x-send-escape)
   :hook
   (ghostel-mode-hook . evil-ghostel-mode))
 
@@ -2363,15 +2366,11 @@ Advises `magit-diff-visit-directory'."
     "ro" 'review-open
     "rs" 'review-send)
   :init
-  (setq review-send-function #'claude-code-ide-send-prompt)
+  (setq review-send-function #'agents-send-prompt)
   :config
-  (with-eval-after-load 'claude-code-ide-transient
-    (transient-define-prefix +review-menu ()
-      "Code review menu."
-      ["Review"
-       ("s" "Send" review-send)])
-    (transient-append-suffix 'claude-code-ide-menu 'claude-code-ide-debug-menu
-      '("R" "Code Review" +review-menu)))
+  (with-eval-after-load 'agents
+    (transient-append-suffix 'agents-menu 'agents-send-prompt
+      '("R" "review" review-send)))
   (with-eval-after-load 'org-capture
     (add-to-list 'org-capture-templates review-capture-template t))
   (add-hook 'flymake-diagnostic-functions #'review-flymake)
@@ -2416,51 +2415,6 @@ Advises `magit-diff-visit-directory'."
   :hook
   (magit-mode-hook . gptel-magit-install))
 
-(use-package claude-code-ide
-  :vc (:url "https://github.com/manzaltu/claude-code-ide.el" :rev :newest)
-  :general
-  (project-prefix-map
-   "A" 'claude-code-ide-menu)
-  :preface
-  (defvar +claude-code-ide-consult-buffer
-    `( :name     "Claude Code"
-       :narrow   (?c . "Claude Code")
-       :hidden   t
-       :category buffer
-       :face     consult-buffer
-       :history  buffer-name-history
-       :state    ,#'consult--buffer-state
-       :items
-       ,(lambda () (consult--buffer-query
-                    :sort 'visibility
-                    :predicate #'claude-code-ide--session-buffer-p
-                    :as #'consult--buffer-pair)))
-    "Claude Code agent buffers, for `consult-buffer'.")
-  (defvar +claude-code-ide-consult-project-buffer
-    `( :name   "Project Claude Code"
-       :narrow (?C . "Project Claude Code")
-       :items
-       ,(lambda () (consult--buffer-query
-                    :sort 'visibility
-                    :directory 'project
-                    :predicate #'claude-code-ide--session-buffer-p
-                    :as #'consult--buffer-pair))
-       ,@+claude-code-ide-consult-buffer)
-    "Like `+claude-code-ide-consult-buffer' but only this project's agents.")
-  :init
-  (setq claude-code-ide-terminal-backend 'ghostel)
-  (setq claude-code-ide-use-side-window nil)
-  (setq claude-code-ide-show-claude-window-in-ediff nil)
-  ;; (setq claude-code-ide-switch-tab-on-ediff nil) ;; it doesn't work (the same tab names)
-  (setq claude-code-ide-use-ide-diff nil) ;; it's not useful in my config, switch back doesn't work
-  (setq claude-code-ide-share-opened-file nil)
-  (add-to-list 'project-switch-commands '(claude-code-ide-menu "Claude Code") t)
-  :config
-  (claude-code-ide-emacs-tools-setup)
-  (with-eval-after-load 'consult
-    (add-to-list 'consult-buffer-sources '+claude-code-ide-consult-buffer t)
-    (add-to-list 'consult-buffer-sources '+claude-code-ide-consult-project-buffer t)))
-
 (use-package agents
   :ensure nil
   :general
@@ -2473,7 +2427,10 @@ Advises `magit-diff-visit-directory'."
   :init
   (with-eval-after-load 'embark
     (add-to-list 'embark-around-action-hooks
-                 '(agents-send-region embark--mark-target)))
+                 '(agents-send-region embark--mark-target))
+    ;; The prompt is for the session, not the target.
+    (add-to-list 'embark-target-injection-hooks
+                 '(agents-send-region embark--ignore-target)))
   (add-to-list 'project-switch-commands '(agents-menu "Agents") t))
 
 (use-package agents-consult
@@ -2495,9 +2452,7 @@ Advises `magit-diff-visit-directory'."
   (defun +tab-bar-tree-agents-icon (name)
     "Return the codicon NAME as an agent tree icon."
     (require 'nerd-icons)
-    (concat (nerd-icons-codicon name)
-            ;; Terminals: the icon covers the next cell.
-            (propertize " " 'display '(when (display-graphic-p) . ""))))
+    (concat (nerd-icons-codicon name) " "))
   :config
   (setq tab-bar-tree-agents-tab-color-function #'tab-bar-theme-tab-color)
   (setq tab-bar-tree-agents-icon (+tab-bar-tree-agents-icon "nf-cod-copilot"))
@@ -2510,13 +2465,6 @@ Advises `magit-diff-visit-directory'."
                   (working . "nf-cod-copilot_in_progress")
                   (done . "nf-cod-copilot_success")
                   (idle . "nf-cod-copilot_snooze")))))
-
-(use-package tab-bar-tree-agents-claude
-  :ensure nil
-  :after tab-bar-tree-agents
-  :demand t
-  :config
-  (setq tab-bar-tree-agents-backend tab-bar-tree-agents-claude-backend))
 
 (use-package copilot
   :general
