@@ -17,6 +17,7 @@ Personal Emacs packages.
 - [[file:tab-bar-color-bar/][tab-bar-color-bar]] — Colored bar for tab-bar tabs
 - [[file:tab-bar-tree/][tab-bar-tree]] — Tab-bar tabs as a tree in a side window
 - [[file:tab-bar-tree-agents/][tab-bar-tree-agents]] — Agent sessions under their =tab-bar= tabs
+- [[file:watchcat/][watchcat]] — An agent that watches the agents, in a tab of its own
 - [[file:tab-bar-project/][tab-bar-project]] — A tab-bar tab per project
 - [[file:tab-bar-ghostel/][tab-bar-ghostel]] — Terminal status on tab-bar tabs
 - [[file:ghostel-x/][ghostel-x]] — Notifications, taskbar alerts and an Escape command for Ghostel

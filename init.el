@@ -670,6 +670,12 @@ Related issues:
 
 (use-package tab-bar
   :ensure nil
+  :preface
+  (defun +kill-buffer-and-tab ()
+    "Kill the current buffer and close the current tab."
+    (interactive)
+    (when (kill-buffer)
+      (tab-close)))
   :general
   (tab-prefix-map
    "TAB" 'tab-recent
@@ -690,7 +696,8 @@ Related issues:
    ">" 'tab-move
    "<" 'tab-bar-move-tab-backward
    "c" 'tab-close
-   "C" 'tab-close-other)
+   "C" 'tab-close-other
+   "K" '+kill-buffer-and-tab)
   (evil-window-map
    "u" 'tab-bar-history-back
    "U" 'tab-bar-history-forward)
@@ -780,8 +787,10 @@ Related issues:
   :ensure nil
   :preface
   (defun +winum-assign-9-to-tab-bar-tree ()
-    "Return 9 in a `tab-bar-tree' window."
-    (when (derived-mode-p 'tab-bar-tree-buffer-mode) 9))
+    "Return 9 in a `tab-bar-tree' side window."
+    (when (and (derived-mode-p 'tab-bar-tree-buffer-mode)
+               (window-parameter nil 'window-side))
+      9))
   (defun +popbuf-frame-tab-bar-tree ()
     "Toggle the tab tree in a `popbuf-frame'."
     (interactive)
@@ -2465,6 +2474,9 @@ Advises `magit-diff-visit-directory'."
                   (working . "nf-cod-copilot_in_progress")
                   (done . "nf-cod-copilot_success")
                   (idle . "nf-cod-copilot_snooze")))))
+
+(use-package watchcat
+  :ensure nil)
 
 (use-package copilot
   :general

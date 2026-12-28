@@ -36,9 +36,10 @@
 ;; tab-bar-tree-agents-claude.el and tab-bar-tree-agents-codex.el read
 ;; their transcripts.
 ;;
-;; The buffer is rendered on events, not on a timer: a status change,
-;; and a write to the transcript of a working session, which is watched
-;; with `file-notify' while it works.
+;; The buffer is rendered on events, not on a timer: a change of the
+;; status, the selected tab or the theme, and a write to the transcript
+;; of a working session, which is watched with `file-notify' while it
+;; works.
 ;;
 ;; `tab-bar-tree-agents' shows the buffer; `tab-bar-tree-agents-render'
 ;; returns it, for display elsewhere, e.g. in a child frame.
@@ -46,6 +47,7 @@
 ;;; Code:
 
 (require 'agents)
+(require 'cl-lib)
 (require 'parse-time)
 (require 'tab-bar)
 (require 'tab-bar-status)
@@ -211,13 +213,16 @@ The tab is the one `tab-bar-status-tab-predicate' matches."
                                   tab-bar-status-tab-predicate)))
     (1+ index)))
 
-(defun tab-bar-tree-agents--rows (tabs entries)
-  "Return the rows of the sessions, by tab in TABS, then by name.
-Sessions without a tab come last.  ENTRIES is the value of
-`tab-bar-status--entries'.  A plist has :buffer, :status, :message,
-:data, and :tab and its number :i."
-  ;; PERF: Transcripts are local: skip the file name handlers.
-  (sort (let ((file-name-handler-alist nil))
+(defun tab-bar-tree-agents-collect-rows ()
+  "Return the rows of the sessions, by tab, then by name.
+Sessions without a tab come last.  A row is a plist with :buffer,
+:status, :message, :data, and :tab and its number :i."
+  (sort (let ((tabs (funcall tab-bar-tabs-function
+                             ;; A child frame has no tabs of its own.
+                             (or (frame-parent) (selected-frame))))
+              (entries (tab-bar-status--entries))
+              ;; PERF: Transcripts are local: skip the file name handlers.
+              (file-name-handler-alist nil))
           (mapcar (lambda (buffer)
                     (pcase-let* ((`(,status . ,message)
                                   (tab-bar-tree-agents--status buffer entries))
@@ -369,21 +374,26 @@ Stop all other watches."
 ;;; Buffer mode
 
 (defconst tab-bar-tree-agents--buffer-name "*tab-bar-tree-agents*"
-  "Base name of agent tree buffers, a value for `tab-bar-tree-buffer-name'.")
+  "Default base name of agent tree buffers, see `tab-bar-tree-agents-render'.")
+
+(defvar tab-bar-tree-agents--buffers nil
+  "The agent tree buffers of all frames.")
 
 (defmacro tab-bar-tree-agents--with-settings (&rest body)
   "Evaluate BODY with the `tab-bar-tree' settings of agent trees."
   (declare (indent 0) (debug t))
-  `(let ((tab-bar-tree-buffer-name tab-bar-tree-agents--buffer-name)
-         (tab-bar-tree-title #'tab-bar-tree-agents--header-title)
+  `(let ((tab-bar-tree-title #'tab-bar-tree-agents--header-title)
          (tab-bar-tree-header-format (tab-bar-tree-agents--header-format)))
      ,@body))
+
+(defvar-local tab-bar-tree-agents-rows nil
+  "Rows of the last render, see `tab-bar-tree-agents-collect-rows'.")
 
 (defvar tab-bar-tree-agents--base-tab-name-format-function nil
   "Original value of `tab-bar-tab-name-format-function', while rendering.")
 
 (defvar tab-bar-tree-agents--all-rows nil
-  "The `tab-bar-tree-agents--rows' of all tabs, while rendering.")
+  "Rows of all tabs while rendering, see `tab-bar-tree-agents-collect-rows'.")
 
 (defvar tab-bar-tree-agents--labels nil
   "Alist of tab numbers and their labels, cached while rendering.")
@@ -399,13 +409,15 @@ Stop all other watches."
   :lighter nil
   (if tab-bar-tree-agents-buffer-mode
       (progn
+        (cl-pushnew (current-buffer) tab-bar-tree-agents--buffers)
         ;; The global hooks update all agent trees.  The last tree removes them.
         (tab-bar-tree-agents--global-hooks #'add-hook)
         ;; The tree renders with it on fold, show and resize.
         (setq-local tab-bar-tree-render-function #'tab-bar-tree-agents-render)
-        (add-hook 'kill-buffer-hook #'tab-bar-tree-agents--kill-buffer nil t))
+        (add-hook 'kill-buffer-hook #'tab-bar-tree-agents--forget-buffer nil t))
+    (tab-bar-tree-agents--forget-buffer)
     (kill-local-variable 'tab-bar-tree-render-function)
-    (remove-hook 'kill-buffer-hook #'tab-bar-tree-agents--kill-buffer t)))
+    (remove-hook 'kill-buffer-hook #'tab-bar-tree-agents--forget-buffer t)))
 
 (defun tab-bar-tree-agents--global-hooks (fn)
   "Call FN, `add-hook' or `remove-hook', on the global hooks of agent trees."
@@ -413,13 +425,17 @@ Stop all other watches."
                  '((tab-bar-status-change-hook . tab-bar-tree-agents--status-changed)
                    (tab-bar-tree-agents-transcript-change-hook . tab-bar-tree-agents-update)
                    (tab-bar-tab-post-select-functions . tab-bar-tree-agents-update)
-                   (tab-bar-status-blink-hook . tab-bar-tree-agents--blink)))
+                   (tab-bar-status-blink-hook . tab-bar-tree-agents--blink)
+                   (enable-theme-functions . tab-bar-tree-agents-update)
+                   (disable-theme-functions . tab-bar-tree-agents-update)))
     (funcall fn hook function)))
 
-(defun tab-bar-tree-agents--kill-buffer ()
-  "Stop the watches and the global hooks with the last agent tree.
-For `kill-buffer-hook'."
-  (unless (remq (current-buffer) (tab-bar-tree-agents--buffers))
+(defun tab-bar-tree-agents--forget-buffer ()
+  "Forget the current agent tree.
+With the last one, stop the watches and the global hooks.  For
+`kill-buffer-hook'."
+  (unless (setq tab-bar-tree-agents--buffers
+                (delq (current-buffer) tab-bar-tree-agents--buffers))
     (tab-bar-tree-agents--global-hooks #'remove-hook)
     (tab-bar-tree-agents--watch nil)
     (when tab-bar-tree-agents--notify-timer
@@ -440,12 +456,17 @@ For `kill-buffer-hook'."
   `( tab-bar-tree-agents-session ,buffer
      help-echo "TAB: events, RET: go to the session"))
 
+(defun tab-bar-tree-agents-tab-color (row)
+  "Return the color of the tab of ROW, or nil.
+See `tab-bar-tree-agents-tab-color-function'."
+  (and-let* ((function tab-bar-tree-agents-tab-color-function)
+             (tab (plist-get row :tab)))
+    (funcall function tab (plist-get row :i))))
+
 (defun tab-bar-tree-agents--format-session-name (row)
-  "Return the name of the session of ROW, in its tab's color if any.
-The color is that of `tab-bar-tree-agents-tab-color-function'."
+  "Return the name of the session of ROW, in its tab's color if any."
   (let ((name (tab-bar-tree-agents--session-name (plist-get row :buffer))))
-    (if-let* ((fn tab-bar-tree-agents-tab-color-function)
-              (color (funcall fn (plist-get row :tab) (plist-get row :i))))
+    (if-let* ((color (tab-bar-tree-agents-tab-color row)))
         (propertize name 'face `(:foreground ,color))
       name)))
 
@@ -666,16 +687,19 @@ For `tab-bar-status-blink-hook'."
                     (memq (car entry) tab-bar-status-blink-statuses))
                   tab-bar-tree-agents--counts)
     (tab-bar-tree-agents--with-settings
-      (tab-bar-tree-update-header-line))))
+      (mapc #'tab-bar-tree-update-buffer-header-line
+            tab-bar-tree-agents--buffers))))
 
 
 ;;; Buffer
 
 ;;;###autoload
-(defun tab-bar-tree-agents-render ()
-  "Render the agent tree of the selected frame and return its buffer."
-  (let ((all (tab-bar-tree-agents--rows (funcall tab-bar-tabs-function)
-                                        (tab-bar-status--entries))))
+(defun tab-bar-tree-agents-render (&optional name)
+  "Render the agent tree of the selected frame and return its buffer.
+NAME is the base name of the buffer, by default
+`tab-bar-tree-agents--buffer-name'."
+  (let ((tab-bar-tree-buffer-name (or name tab-bar-tree-agents--buffer-name))
+        (all (tab-bar-tree-agents-collect-rows)))
     (setq tab-bar-tree-agents--counts (tab-bar-tree-agents--status-counts all))
     (tab-bar-tree-agents--watch (seq-keep (lambda (row)
                                         (and (eq (plist-get row :status) 'working)
@@ -689,6 +713,7 @@ For `tab-bar-status-blink-hook'."
            (tab-bar-tab-name-format-function #'tab-bar-tree-agents--tab-name-format)
            (buffer (tab-bar-tree-agents--with-settings (tab-bar-tree-render))))
       (with-current-buffer buffer
+        (setq tab-bar-tree-agents-rows all)
         (unless tab-bar-tree-agents-buffer-mode
           (tab-bar-tree-agents-buffer-mode)))
       buffer)))
@@ -698,20 +723,14 @@ For `tab-bar-status-blink-hook'."
 If no agent tree is visible, stop the watches.  The next render starts
 them again."
   (unless (seq-some (lambda (buffer) (get-buffer-window buffer 'visible))
-                    (tab-bar-tree-agents--buffers))
+                    tab-bar-tree-agents--buffers)
     (tab-bar-tree-agents--watch nil))
   (tab-bar-tree-agents-update))
 
-(defun tab-bar-tree-agents--buffers ()
-  "Return the agent tree buffers of all frames."
-  (tab-bar-tree-agents--with-settings
-    (tab-bar-tree-buffers)))
-
 (defun tab-bar-tree-agents-update (&rest _)
   "Render the visible agent trees.
-Ignore the arguments, for `tab-bar-tab-post-select-functions'."
-  (tab-bar-tree-agents--with-settings
-    (tab-bar-tree-update)))
+For use as a hook function.  Arguments are ignored."
+  (mapc #'tab-bar-tree-update-buffer tab-bar-tree-agents--buffers))
 
 
 ;;; Commands

@@ -153,13 +153,9 @@ Other tab changes are caught by tab-bar hooks and advice on
     (disable-theme-functions tab-bar-tree--theme-changed)
     ;; Window parameters are not restored from a desktop file.
     (desktop-after-read-hook tab-bar-tree--show)
-    (after-make-frame-functions tab-bar-tree--make-frame)
-    ;; Depth -90, the counterpart of t: before `server-handle-delete-frame'.
-    ;; On a client's last frame it deletes the client's terminal, and
-    ;; later functions do not run.
-    (delete-frame-functions tab-bar-tree--delete-frame -90))
-  "List of (HOOK FUNCTION [DEPTH]) entries added by the mode.
-DEPTH defaults to t: after the hook's other functions, e.g.
+    (after-make-frame-functions tab-bar-tree--make-frame))
+  "List of (HOOK FUNCTION) entries added by the mode.
+They go after the hook's other functions, e.g.
 `tab-bar-move-tab-to-group' or one clearing a mark.")
 
 (defvar tab-bar-tree-buffer-name "*tab-bar-tree*"
@@ -216,6 +212,7 @@ The window can be on an invisible frame, e.g. that of a popup.")
         (with-current-buffer (get-buffer-create name)
           (tab-bar-tree-buffer-mode)
           (setq tab-bar-tree--frame (or frame (selected-frame)))
+          (add-hook 'after-delete-frame-functions #'tab-bar-tree--delete-frame)
           (current-buffer)))))
 
 (defun tab-bar-tree-buffers ()
@@ -850,7 +847,6 @@ bar, also gets its background.  Label backgrounds follow
   ;; No horizontal scrolling in a narrow window, as in
   ;; `speedbar-window-mode'.
   (setq-local auto-hscroll-mode nil)
-  (setq-local window-size-fixed 'width)
   ;; Delete the side windows here: `tab-bar-tree--delete-window' refuses
   ;; while the mode is on, leaving them showing another buffer.
   (add-hook 'window-buffer-change-functions #'tab-bar-tree--window-shown nil t)
@@ -883,6 +879,8 @@ window restored from a configuration saved while the mode was on."
 Reapply width, parameters and dedication to a reused window: a window
 restored from a desktop file or a tab's `ws' has no parameters, and
 `quit-restore-window' may undedicate it."
+  (with-current-buffer buffer
+    (setq-local window-size-fixed 'width))
   (when-let* ((window (display-buffer-in-side-window
                        buffer
                        `(,@tab-bar-tree-display-alist
@@ -927,19 +925,23 @@ unsplittable frame, or on one too narrow for a new tree window."
     (let ((tab-bar-tree--updating t))
       (tab-bar-tree--window (tab-bar-tree-render)))))
 
-(defun tab-bar-tree--update-frame (&rest _)
-  "Re-render the selected frame's tree if a visible window shows it.
+(defun tab-bar-tree-update-buffer (buffer)
+  "Re-render the tree BUFFER if a visible window shows it.
 The window may be in another frame, e.g. a child frame."
   ;; PERF: Render only: redisplaying the buffer in its window redraws
   ;; the whole frame.
-  (when-let* (((not tab-bar-tree--updating))
-              (buffer (get-buffer (tab-bar-tree--buffer-name))))
-    (if (get-buffer-window buffer 'visible)
-        (let ((tab-bar-tree--updating t))
-          (with-current-buffer buffer
-            (funcall tab-bar-tree-render-function)))
-      ;; Rendered when shown, by `tab-bar-tree--window-shown'.
-      (setf (buffer-local-value 'tab-bar-tree--stale buffer) t))))
+  (unless tab-bar-tree--updating
+    (with-current-buffer buffer
+      (if (get-buffer-window nil 'visible)
+          (let ((tab-bar-tree--updating t))
+            (tab-bar-tree--render-buffer))
+        ;; Rendered when shown, by `tab-bar-tree--window-shown'.
+        (setq tab-bar-tree--stale t)))))
+
+(defun tab-bar-tree--update-frame (&rest _)
+  "Re-render the selected frame's tree if a visible window shows it."
+  (when-let* ((buffer (get-buffer (tab-bar-tree--buffer-name))))
+    (tab-bar-tree-update-buffer buffer)))
 
 (defun tab-bar-tree--window-shown (window)
   "Render the tree in WINDOW if it is stale or WINDOW's width changed.
@@ -957,11 +959,7 @@ For `window-buffer-change-functions' and `window-size-change-functions'."
   "Re-render the trees shown in all frames.
 For use as a hook function or advice when tab labels or nodes change.
 Arguments are ignored."
-  (dolist (buffer (tab-bar-tree-buffers))
-    (let ((frame (buffer-local-value 'tab-bar-tree--frame buffer)))
-      (when (frame-live-p frame)
-        (with-selected-frame frame
-          (tab-bar-tree--update-frame))))))
+  (mapc #'tab-bar-tree-update-buffer (tab-bar-tree-buffers)))
 
 (defvar tab-bar-tree--name-timer nil
   "Timer of a pending render for a changed tab name, or nil.")
@@ -1009,25 +1007,27 @@ deferred to a timer."
       (tab-bar-tree--show))))
 
 (defun tab-bar-tree--delete-frame (frame)
-  "Kill FRAME's tree buffer."
-  (when-let* ((buffer (get-buffer (tab-bar-tree--buffer-name frame))))
-    (kill-buffer buffer)))
+  "Kill the tree buffers of FRAME, with any base name."
+  (dolist (buffer (buffer-list))
+    (when (eq (buffer-local-value 'tab-bar-tree--frame buffer) frame)
+      (kill-buffer buffer))))
 
 ;;;###autoload
 (defun tab-bar-tree-update-header-line (&rest _)
   "Rebuild the tree header lines of all frames.
 For use as a hook function or advice when `tab-bar-tree-header-format'
 items change.  Arguments are ignored."
-  (dolist (buffer (tab-bar-tree-buffers))
-    (let ((frame (buffer-local-value 'tab-bar-tree--frame buffer)))
-      (when (frame-live-p frame)
-        (if (get-buffer-window buffer 'visible)
-            (with-selected-frame frame
-              (with-current-buffer buffer
-                (tab-bar-tree--set-header-line)
-                (force-mode-line-update)))
-          ;; PERF: Rebuilt when shown, by `tab-bar-tree--window-shown'.
-          (setf (buffer-local-value 'tab-bar-tree--stale buffer) t))))))
+  (mapc #'tab-bar-tree-update-buffer-header-line (tab-bar-tree-buffers)))
+
+(defun tab-bar-tree-update-buffer-header-line (buffer)
+  "Rebuild the header line of the tree BUFFER."
+  (if (get-buffer-window buffer 'visible)
+      (with-selected-frame (buffer-local-value 'tab-bar-tree--frame buffer)
+        (with-current-buffer buffer
+          (tab-bar-tree--set-header-line)
+          (force-mode-line-update)))
+    ;; PERF: Rebuilt when shown, by `tab-bar-tree--window-shown'.
+    (setf (buffer-local-value 'tab-bar-tree--stale buffer) t)))
 
 ;;;###autoload
 (defun tab-bar-tree-refresh ()
@@ -1091,9 +1091,9 @@ An item for `tab-bar-format' and `tab-bar-tree-header-format'."
   "Show the tabs of the tab bar as a tree in a side window.
 The tab bar is hidden while the mode is on."
   :global t
-  (pcase-dolist (`(,hook ,function ,depth) tab-bar-tree--hook-alist)
+  (pcase-dolist (`(,hook ,function) tab-bar-tree--hook-alist)
     (if tab-bar-tree-mode
-        (add-hook hook function (or depth t))
+        (add-hook hook function t)
       (remove-hook hook function)))
   ;; Closing and moving tabs run no hook but end in `tab-bar-tabs-set'.
   ;; Remove what was advised, not what the option holds now.
