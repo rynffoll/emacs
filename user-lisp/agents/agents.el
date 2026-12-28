@@ -193,8 +193,9 @@ else the only one, else one the user picks."
 
 (defun agents--pop-to-buffer (buffer)
   "Select BUFFER in this window; `display-buffer-alist' can override this."
-  (pop-to-buffer buffer (append display-buffer--same-window-action
-                                '((category . agents)))))
+  (pop-to-buffer buffer '(display-buffer-same-window
+                          (inhibit-same-window . nil)
+                          (category . agents))))
 
 (defun agents--start (backend action &rest args)
   "Start a session of BACKEND and select it.

@@ -115,6 +115,11 @@ A `menu-item' filter: elsewhere the key keeps its usual binding."
     (set-window-buffer window buffer)
     (set-window-dedicated-p window dedicated)))
 
+(defun popbuf--neighbor-tab (buffer tabs)
+  "Return the tab after BUFFER in TABS, else the one before it, or nil."
+  (or (cadr (memq buffer tabs))
+      (cadr (memq buffer (reverse tabs)))))
+
 (defun popbuf--tab-name-format (tab tabs)
   "Format TAB, clicks on it selected by `popbuf-tab-line-select-tab'.
 For `tab-line-tab-name-format-function'."

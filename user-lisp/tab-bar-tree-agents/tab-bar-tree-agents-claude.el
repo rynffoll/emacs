@@ -43,14 +43,25 @@
 (defconst tab-bar-tree-agents-claude--sessions-directory "~/.claude/sessions/"
   "Directory of the session files of Claude Code, PID.json.")
 
+(defvar tab-bar-tree-agents-claude--sessions (make-hash-table)
+  "Hash table of CLI pids and the (MTIME . DATA) of their session files.")
+
 (defun tab-bar-tree-agents-claude--session-data (pid)
   "Return the session file of the CLI with PID as an alist, or nil."
-  (ignore-errors
-    (with-temp-buffer
-      (insert-file-contents
-       (expand-file-name (format "%d.json" pid)
-                         tab-bar-tree-agents-claude--sessions-directory))
-      (json-parse-buffer :object-type 'alist))))
+  (let* ((file (expand-file-name (format "%d.json" pid)
+                                 tab-bar-tree-agents-claude--sessions-directory))
+         (mtime (file-attribute-modification-time (file-attributes file)))
+         (cached (gethash pid tab-bar-tree-agents-claude--sessions)))
+    (cond
+     ((null mtime) nil)
+     ((equal (car cached) mtime) (cdr cached))
+     ;; Do not cache a failure: the file can be half written.
+     ((when-let* ((data (ignore-errors
+                          (with-temp-buffer
+                            (insert-file-contents file)
+                            (json-parse-buffer :object-type 'alist)))))
+        (cdr (puthash pid (cons mtime data)
+                      tab-bar-tree-agents-claude--sessions)))))))
 
 (defun tab-bar-tree-agents-claude--background-session (title directory)
   "Return the data of the background session TITLE in DIRECTORY, or nil.
@@ -94,8 +105,9 @@ TITLE is the title of its terminal."
                    pid (agents-session-title session))))
     ;; A transcript does not move: the cache by id does not go stale.
     (with-memoization (gethash id tab-bar-tree-agents-claude--transcripts)
-      (car (file-expand-wildcards
-            (expand-file-name (format "~/.claude/projects/*/%s.jsonl" id)))))))
+      ;; PERF: Stat the file in each project; "*/ID.jsonl" lists them all.
+      (locate-file (concat id ".jsonl")
+                   (file-expand-wildcards "~/.claude/projects/*")))))
 
 (defun tab-bar-tree-agents-claude--tool-label (input cwd)
   "Return the label of a tool call with INPUT.

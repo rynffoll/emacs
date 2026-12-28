@@ -379,9 +379,6 @@ Stop all other watches."
          (tab-bar-tree-header-format (tab-bar-tree-agents--header-format)))
      ,@body))
 
-(defvar tab-bar-tree-agents--rows-by-tab nil
-  "Alist of tab numbers and their rows, while rendering.")
-
 (defvar tab-bar-tree-agents--base-tab-name-format-function nil
   "Original value of `tab-bar-tab-name-format-function', while rendering.")
 
@@ -396,9 +393,6 @@ Stop all other watches."
 
 (defvar tab-bar-tree-agents--counts nil
   "Status counts of all sessions at the last render.")
-
-(defvar tab-bar-tree-agents--entries nil
-  "The `tab-bar-status--entries', while rendering.")
 
 (define-minor-mode tab-bar-tree-agents-buffer-mode
   "Minor mode for agent tree buffers."
@@ -438,7 +432,8 @@ For `kill-buffer-hook'."
 
 (defun tab-bar-tree-agents--tab-rows (i)
   "Return the rows of the sessions of the tab at number I."
-  (alist-get i tab-bar-tree-agents--rows-by-tab))
+  (seq-filter (lambda (row) (eql (plist-get row :i) i))
+              tab-bar-tree-agents--all-rows))
 
 (defun tab-bar-tree-agents--session-properties (buffer)
   "Return the text properties of the lines of the session in BUFFER."
@@ -623,7 +618,7 @@ session.  The messages of its other buffers follow.  For
                                  (lambda (entry)
                                    (and (not (memq (car entry) sessions))
                                         (plist-get (cdr entry) :message)))
-                                 tab-bar-tree-agents--entries)))))
+                                 (tab-bar-status--entries))))))
     (if (cdr rows)
         (nconc (mapcar #'tab-bar-tree-agents--session-node rows) messages)
       (list :children (nconc (and rows (tab-bar-tree-agents--event-nodes (car rows)))
@@ -679,19 +674,16 @@ For `tab-bar-status-blink-hook'."
 ;;;###autoload
 (defun tab-bar-tree-agents-render ()
   "Render the agent tree of the selected frame and return its buffer."
-  (let* ((entries (tab-bar-status--entries))
-         (all (tab-bar-tree-agents--rows (funcall tab-bar-tabs-function) entries)))
+  (let ((all (tab-bar-tree-agents--rows (funcall tab-bar-tabs-function)
+                                        (tab-bar-status--entries))))
     (setq tab-bar-tree-agents--counts (tab-bar-tree-agents--status-counts all))
     (tab-bar-tree-agents--watch (seq-keep (lambda (row)
                                         (and (eq (plist-get row :status) 'working)
                                              (plist-get row :buffer)))
                                       all))
-    (let* ((tab-bar-tree-agents--entries entries)
-           (tab-bar-tree-agents--all-rows all)
+    (let* ((tab-bar-tree-agents--all-rows all)
            (tab-bar-tree-agents--layout-cache nil)
            (tab-bar-tree-agents--labels nil)
-           (tab-bar-tree-agents--rows-by-tab
-            (seq-group-by (lambda (row) (plist-get row :i)) all))
            (tab-bar-tree-tab-nodes-function #'tab-bar-tree-agents--tab-nodes)
            (tab-bar-tree-agents--base-tab-name-format-function tab-bar-tab-name-format-function)
            (tab-bar-tab-name-format-function #'tab-bar-tree-agents--tab-name-format)

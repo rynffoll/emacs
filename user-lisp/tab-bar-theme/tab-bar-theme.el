@@ -291,8 +291,8 @@ tabs bound to a project:
 Each is called with four arguments, NAME, TAB, I and CURRENT-P, and
 returns the new NAME, like `tab-bar-tab-name-format-functions' for a
 tab.  NAME starts as the hint and group name, without a face.
-`tab-bar-theme-mode' sets `tab-bar-tab-group-format-function' to
-`tab-bar-theme-tab-group-format', which runs these.
+`tab-bar-theme-mode' overrides `tab-bar-tab-group-format-function'
+with `tab-bar-theme-tab-group-format', which runs these.
 
 Other packages provide formatters too, e.g.
 `tab-bar-status-tab-group-format' and `tab-bar-color-bar-tab-group-format'.
@@ -342,11 +342,6 @@ left edge."
     (when (> n 0)
       (elt sequence (mod (1- i) n)))))
 
-(defun tab-bar-theme--layer (over base)
-  "Return a face list applying the faces in OVER ahead of BASE.
-Each face in OVER wins its own attributes; BASE supplies the rest."
-  (append over (list base)))
-
 (defun tab-bar-theme--tab-group-face (&optional current-p)
   "Return the base face of a group label in CURRENT-P state.
 Used by `tab-bar-theme-tab-group-format-face'."
@@ -385,9 +380,7 @@ A group is open if CURRENT-P or `tab-bar-show-inactive-group-tabs'."
 Appended, so faces already in NAME, e.g. a mark's, take precedence."
   (let ((name (copy-sequence name))
         ;; (:foreground COLOR), or nil for an uncolored group.
-        (spec (and (tab-bar-theme--tab-colors-p 'groups)
-                   tab-bar-theme-color-faces
-                   (tab-bar-theme--tab-label-spec tab current-p i 'groups))))
+        (spec (tab-bar-theme--tab-label-spec tab current-p i 'groups)))
     (when spec
       (add-face-text-property 0 (length name) spec t name))
     (add-face-text-property 0 (length name)
@@ -399,27 +392,19 @@ Appended, so faces already in NAME, e.g. a mark's, take precedence."
 Stored as a tab parameter, so it lives as long as the tab."
   (alist-get 'tab-bar-theme-color tab))
 
-(defvar tab-bar-theme--key-face-cache (make-hash-table :test #'equal)
-  "Cache of `tab-bar-theme-color-from-key' results, keyed on KEY.
-Flushed when `tab-bar-theme-color-faces' changes; nothing depends on the
-theme, so the cache survives theme loads.")
-
-(defvar tab-bar-theme--key-face-cache-palette nil
-  "The `tab-bar-theme-color-faces' the key-face cache was built for.")
+(defvar tab-bar-theme--key-hash-cache (make-hash-table :test #'equal)
+  "Cache of the numbers `tab-bar-theme-color-from-key' gets from keys.")
 
 (defun tab-bar-theme-color-from-key (key)
   "Return the face for KEY, a string, or nil if KEY is nil.
 The face depends only on KEY and `tab-bar-theme-color-faces', so a key
 keeps its color across sessions.  Two keys can get the same face."
-  (when (and key tab-bar-theme-color-faces)
-    (unless (eq tab-bar-theme--key-face-cache-palette tab-bar-theme-color-faces)
-      (clrhash tab-bar-theme--key-face-cache)
-      (setq tab-bar-theme--key-face-cache-palette tab-bar-theme-color-faces))
-    (with-memoization (gethash key tab-bar-theme--key-face-cache)
-      ;; Not `sxhash-equal': it is not stable across Emacs versions.
-      (tab-bar-theme--at-slot
-       tab-bar-theme-color-faces
-       (1+ (string-to-number (substring (secure-hash 'md5 key) 0 8) 16))))))
+  (when key
+    (tab-bar-theme--at-slot
+     tab-bar-theme-color-faces
+     (1+ (with-memoization (gethash key tab-bar-theme--key-hash-cache)
+           ;; Not `sxhash-equal': it is not stable across Emacs versions.
+           (string-to-number (substring (secure-hash 'md5 key) 0 8) 16))))))
 
 (defvar tab-bar-theme--last-color nil
   "Last result of `tab-bar-theme--tab-color-face', as (TAB I WHAT FACE).
@@ -462,14 +447,11 @@ color."
   "Return the face of TAB: its color and extra face over the stock face.
 For `tab-bar-tab-face-function' and `tab-bar-tab-group-face-function'."
   ;; Not a name formatter: `tab-bar' puts this face under those of a label.
-  (let ((over ()))
-    (when-let* ((tab-bar-theme-tab-extra-face-function)
-                (face (funcall tab-bar-theme-tab-extra-face-function tab)))
-      (push face over))
-    ;; Pushed second, so the tab's own color wins the foreground.
-    (when-let* ((face (tab-bar-theme--tab-color-spec tab)))
-      (push face over))
-    (tab-bar-theme--layer over (tab-bar-tab-group-face-default tab))))
+  ;; The tab's own color comes first, so it wins the foreground.
+  (delq nil (list (tab-bar-theme--tab-color-spec tab)
+                  (and tab-bar-theme-tab-extra-face-function
+                       (funcall tab-bar-theme-tab-extra-face-function tab))
+                  (tab-bar-tab-group-face-default tab))))
 
 (defun tab-bar-theme--tab-color-spec (tab)
   "Return the label spec of TAB's own color, or nil.
@@ -665,7 +647,7 @@ used as is, and nil returns COLOR."
                          :foreground ,fg-inactive)))
     ;; Override specs, not `custom-set-faces': the values derive from
     ;; the current theme, do not belong in a custom file, and
-    ;; `tab-bar-theme--cleanup' can drop them.
+    ;; `tab-bar-theme--drop-faces' can drop them.
     ;;
     ;; Every attribute is set on every face and none inherits another,
     ;; so the theme's inheritance between these faces cannot form a
@@ -687,58 +669,20 @@ used as is, and nil returns COLOR."
       (tab-bar-theme--set-face face spec))))
 
 (defun tab-bar-theme--apply (&optional _theme)
-  "Apply `tab-bar-theme' settings."
-  (setq tab-bar-tab-face-function #'tab-bar-theme--tab-face)
-  ;; `tab-bar-format-tabs-groups' uses `tab-bar-tab-group-face-function'
-  ;; instead, so both must name the same function, as that variable's
-  ;; docstring suggests.
-  (setq tab-bar-tab-group-face-function #'tab-bar-theme--tab-face)
-  (setq tab-bar-tab-group-format-function #'tab-bar-theme-tab-group-format)
+  "Set the tab bar faces from the current theme."
   (tab-bar-theme--drop-faces)
   (tab-bar-theme--setup-base-faces)
   ;; After the base faces, which the pairs are mixed from.
   (tab-bar-theme--drop-pairs))
 
 
-(defconst tab-bar-theme--variables
-  '( tab-bar-tab-face-function
-     tab-bar-tab-group-face-function
-     tab-bar-tab-group-format-function)
-  "Variables `tab-bar-theme--apply' overwrites.
-Not `tab-bar-tab-name-format-functions', which this package does not
-own; see `tab-bar-theme-tab-name-format-padding'.")
+(defconst tab-bar-theme--overrides
+  '((tab-bar-tab-face-function . tab-bar-theme--tab-face)
+    ;; `tab-bar-format-tabs-groups' uses this one instead.
+    (tab-bar-tab-group-face-function . tab-bar-theme--tab-face)
+    (tab-bar-tab-group-format-function . tab-bar-theme-tab-group-format))
+  "Alist of (VARIABLE . FUNCTION) that `tab-bar-theme-mode' overrides.")
 
-(defvar tab-bar-theme--saved nil
-  "Alist of what `tab-bar-theme--variables' held before the mode.")
-
-(defun tab-bar-theme--save-variables ()
-  "Record the values of `tab-bar-theme--variables', to restore later."
-  ;; Only once: `define-minor-mode' runs its body on every enable call,
-  ;; so a second call would record the mode's own values.
-  (unless tab-bar-theme--saved
-    (setq tab-bar-theme--saved
-          (mapcar (lambda (sym) (cons sym (symbol-value sym)))
-                  tab-bar-theme--variables))))
-
-(defun tab-bar-theme--restore-variables ()
-  "Restore what `tab-bar-theme--save-variables' recorded.
-Return non-nil if anything was recorded, i.e. the mode was on."
-  (when tab-bar-theme--saved
-    (dolist (cell tab-bar-theme--saved)
-      (set (car cell) (cdr cell)))
-    (setq tab-bar-theme--saved nil)
-    t))
-
-(defun tab-bar-theme--cleanup ()
-  "Undo `tab-bar-theme--apply'."
-  (when (tab-bar-theme--restore-variables)
-    (tab-bar-theme--drop-faces)
-    ;; The cached colors derive from the dropped faces, and other
-    ;; modes' formatters may still ask for them.
-    (tab-bar-theme--drop-pairs)))
-
-
-
 ;;;###autoload
 (define-minor-mode tab-bar-theme-mode
   "Toggle tab bar faces and colors derived from the current theme.
@@ -748,12 +692,17 @@ When enabled, set the tab bar faces on every theme change and take over
   :global t :group 'tab-bar-theme
   (cond
    (tab-bar-theme-mode
-    (tab-bar-theme--save-variables)
+    (pcase-dolist (`(,var . ,fn) tab-bar-theme--overrides)
+      (add-function :override (default-value var) fn))
     (tab-bar-theme--apply)
     (add-hook 'enable-theme-functions #'tab-bar-theme--apply))
    (t
     (remove-hook 'enable-theme-functions #'tab-bar-theme--apply)
-    (tab-bar-theme--cleanup)))
+    (pcase-dolist (`(,var . ,fn) tab-bar-theme--overrides)
+      (remove-function (default-value var) fn))
+    (tab-bar-theme--drop-faces)
+    ;; Formatters of other modes can still ask for the cached colors.
+    (tab-bar-theme--drop-pairs)))
   (force-mode-line-update t))
 
 (provide 'tab-bar-theme)

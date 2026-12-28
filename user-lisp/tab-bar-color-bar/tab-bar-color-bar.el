@@ -169,15 +169,10 @@ string is used as is; nil, or colors that do not resolve, give TARGET."
   (tab-bar-color-bar--mix tab-bar-color-bar-inactive-blend face))
 
 (defvar tab-bar-color-bar--cache (make-hash-table :test #'equal)
-  "Bar strings keyed by (COLOR WIDTH HEIGHT CURRENT-P FACE WINDOW-SYSTEM).
+  "Bar strings by (COLOR WIDTH HEIGHT CURRENT-P FACE WINDOW-SYSTEM SYMBOL).
 COLOR is a literal color, so theme changes need no flush; WIDTH and
-HEIGHT are resolved pixels, which differ between frames.  Flushed when
-the terminal bar strings change.")
-
-(defvar tab-bar-color-bar--cache-symbols nil
-  "The terminal bar strings the bar cache was built for.
-A cons of `tab-bar-color-bar-symbol' and
-`tab-bar-color-bar-inactive-symbol'.")
+HEIGHT are resolved pixels, which differ between frames.  SYMBOL is the
+terminal bar string.")
 
 ;; Workaround: `tab-bar-auto-width' pads a tab with copies of its first
 ;; character's properties.  Copies of a bar's `display' are `eq', draw
@@ -244,17 +239,12 @@ The returned string may be shared; copy it before adding properties."
   ;; `tab-bar-tab-name-format-face', makes it unnecessary.
   (if (not (tab-bar-color-bar--drawn-p))
       ""
-    (unless (and (eq (car tab-bar-color-bar--cache-symbols)
-                     tab-bar-color-bar-symbol)
-                 (eq (cdr tab-bar-color-bar--cache-symbols)
-                     tab-bar-color-bar-inactive-symbol))
-      (clrhash tab-bar-color-bar--cache)
-      (setq tab-bar-color-bar--cache-symbols
-            (cons tab-bar-color-bar-symbol
-                  tab-bar-color-bar-inactive-symbol)))
     (let* ((width (tab-bar-color-bar--width))
            (height (tab-bar-color-bar--height))
-           (key (list color width height current-p face (window-system))))
+           (key (list color width height current-p face (window-system)
+                      (if current-p
+                          tab-bar-color-bar-symbol
+                        tab-bar-color-bar-inactive-symbol))))
       ;; PERF: The cache first: only defined colors are cached.
       (or (gethash key tab-bar-color-bar--cache)
           (let* ((defined (color-defined-p color))

@@ -38,7 +38,7 @@ A non-current tab keeps =tab-bar-theme-tab-inactive-blend= of its color.
 
 * Group labels
 
-=tab-bar-theme-mode= sets =tab-bar-tab-group-format-function= to
+=tab-bar-theme-mode= overrides =tab-bar-tab-group-format-function= with
 =tab-bar-theme-tab-group-format=.  It starts from the core label and runs
 =tab-bar-theme-tab-group-format-functions=, each called with the label so
 far, TAB, I and CURRENT-P:

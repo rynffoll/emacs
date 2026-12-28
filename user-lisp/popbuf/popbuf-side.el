@@ -131,8 +131,8 @@ Return the panel's window.  PARAMETERS override `popbuf-side-display-alist'."
   (let ((key (popbuf--key)))
     (with-current-buffer buffer
       (setq popbuf-side--key key))
-    (unless (memq buffer popbuf-side--buffers)
-      (setq popbuf-side--buffers (append popbuf-side--buffers (list buffer))))
+    (setq popbuf-side--buffers
+          (seq-union popbuf-side--buffers (list buffer) #'eq))
     (popbuf--install)
     (add-hook 'kill-buffer-hook #'popbuf-side--kill-buffer-update)
     (let ((alist (append parameters popbuf-side-display-alist)))
@@ -201,22 +201,20 @@ panel shows it, show a neighbor tab, or hide the panel without one."
   (let ((buffer (current-buffer)))
     (if popbuf-side--pinned
         (let* ((window (popbuf-side--window))
-               (tabs (popbuf-side--tabs))
-               (pos (seq-position tabs buffer))
-               (rest (remq buffer tabs)))
+               (tabs (popbuf-side--tabs)))
           (setq popbuf-side--pinned nil
                 popbuf-side--key nil)
-          (when (and pos window (eq buffer (window-buffer window)))
-            (if rest
-                (set-window-buffer window
-                                   (nth (min pos (1- (length rest))) rest))
+          (when (and window (memq buffer tabs)
+                     (eq buffer (window-buffer window)))
+            (if-let* ((neighbor (popbuf--neighbor-tab buffer tabs)))
+                (popbuf--switch-to-tab window neighbor)
               (popbuf-side-hide)))
           (tab-line-force-update t)
           (message "popbuf-side: unpinned buffer `%s'" (buffer-name buffer)))
       (setq popbuf-side--pinned t
             popbuf-side--key (popbuf--key))
-      (unless (memq buffer popbuf-side--buffers)
-        (setq popbuf-side--buffers (append popbuf-side--buffers (list buffer))))
+      (setq popbuf-side--buffers
+            (seq-union popbuf-side--buffers (list buffer) #'eq))
       (tab-line-force-update t)
       (message "popbuf-side: pinned buffer `%s'" (buffer-name buffer)))))
 

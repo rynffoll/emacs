@@ -34,8 +34,8 @@
 
 (require 'tab-bar-tree-agents)
 
-(defvar tab-bar-tree-agents-codex--rollouts (make-hash-table)
-  "Hash table of CLI pids and their rollout files.")
+(defvar tab-bar-tree-agents-codex--rollouts (make-hash-table :weakness 'key)
+  "Hash table of sessions and their rollout files.")
 
 
 ;;; Rollouts
@@ -82,7 +82,7 @@
                                                    session)
   "Return the rollout file of Codex SESSION, or nil."
   (when-let* ((pid (agents-session-pid session)))
-    (with-memoization (gethash pid tab-bar-tree-agents-codex--rollouts)
+    (with-memoization (gethash session tab-bar-tree-agents-codex--rollouts)
       (tab-bar-tree-agents-codex--find-rollout
        (agents-session-directory session) pid))))
 

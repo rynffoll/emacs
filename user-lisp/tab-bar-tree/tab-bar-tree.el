@@ -914,23 +914,18 @@ They may show another frame's tree buffer, e.g. after `clone-frame'."
                     'tab-bar-tree-buffer-mode))
               (window-list nil 'nomini)))
 
-(defun tab-bar-tree--draw ()
-  "Show the rendered tree in the selected frame; return its window."
-  (unless tab-bar-tree--updating
-    (let ((tab-bar-tree--updating t))
-      (tab-bar-tree--window (tab-bar-tree-render)))))
-
 (defun tab-bar-tree--show (&rest _)
   "Show the tree in the selected frame if it can hold one; return its window.
-Return nil on a child, minibuffer-only or unsplittable frame, or on one
-too narrow for a new tree window."
-  (let ((frame (selected-frame)))
-    (unless (or (frame-parent frame)
-                (eq (frame-parameter frame 'minibuffer) 'only)
-                (frame-parameter frame 'unsplittable)
-                (and (not (tab-bar-tree--windows))
-                     (< (frame-width frame) (* 2 (tab-bar-tree--width)))))
-      (tab-bar-tree--draw))))
+Return nil while a tree is being drawn, on a child, minibuffer-only or
+unsplittable frame, or on one too narrow for a new tree window."
+  (unless (or tab-bar-tree--updating
+              (frame-parent)
+              (eq (frame-parameter nil 'minibuffer) 'only)
+              (frame-parameter nil 'unsplittable)
+              (and (not (tab-bar-tree--windows))
+                   (< (frame-width) (* 2 (tab-bar-tree--width)))))
+    (let ((tab-bar-tree--updating t))
+      (tab-bar-tree--window (tab-bar-tree-render)))))
 
 (defun tab-bar-tree--update-frame (&rest _)
   "Re-render the selected frame's tree if a visible window shows it.

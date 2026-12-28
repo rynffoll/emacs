@@ -156,15 +156,13 @@ Extensions add methods via `add-to-list' then call `dothttp-rebuild-font-lock'."
      (1 'dothttp-comment t))
     ("^>\\s-+jq\\(?:-set\\)?\\s-+.*$" . 'dothttp-handler)))
 
-(defvar dothttp-font-lock-keywords (dothttp--build-font-lock-keywords)
+(defvar dothttp-font-lock-keywords nil
   "Font lock keywords for `dothttp-mode'.")
 
-(defvar dothttp--method-re
-  (concat "^" (regexp-opt dothttp-methods) "\\s-+")
+(defvar dothttp--method-re nil
   "Regexp matching HTTP method at beginning of line.")
 
-(defvar dothttp--body-end-re
-  (concat "^\\(?:###\\|>[ \t]+jq\\)\\|" dothttp--method-re)
+(defvar dothttp--body-end-re nil
   "Regexp matching the end of a request body region.")
 
 (defun dothttp-rebuild-font-lock ()
@@ -175,6 +173,8 @@ Extensions add methods via `add-to-list' then call `dothttp-rebuild-font-lock'."
         (concat "^\\(?:###\\|>[ \t]+jq\\)\\|" dothttp--method-re))
   (setq dothttp-font-lock-keywords
         (dothttp--build-font-lock-keywords)))
+
+(dothttp-rebuild-font-lock)
 
 
 ;;; Imenu
@@ -309,8 +309,7 @@ Return (:jq-set . (VAR . EXPR)), (:jq-expr . EXPR), or nil."
               :body (unless (string-empty-p body) body)
               :meta (nreverse meta)
               :jq-expr jq-expr
-              :jq-set jq-set
-              :bounds (cons beg end))))))
+              :jq-set jq-set)))))
 
 (defun dothttp--request-bounds-at-point ()
   "Return (BEG . END) of the request block at point."
@@ -639,7 +638,7 @@ CONTENT-TYPE, ACTION, RAW-P and EXIT-CODE select it."
           (propertize (or status "Response") 'face status-face)
           (format " | %dms | %d bytes"
                   (round (* elapsed 1000))
-                  (if body (string-bytes body) 0)))))
+                  (string-bytes body)))))
 
 (defvar-keymap dothttp-response-mode-map
   "q" #'quit-window)
@@ -677,7 +676,7 @@ CONTENT-TYPE, ACTION, RAW-P and EXIT-CODE select it."
                    #'fundamental-mode
                  (dothttp--response-mode content-type action raw-p exit-code)))
          (buf (get-buffer-create (plist-get req :response-buffer)))
-         (jq-output (when (and body (zerop exit-code)
+         (jq-output (when (and (zerop exit-code)
                                (or (plist-get req :jq-expr)
                                    (plist-get req :jq-set)))
                       (require 'dothttp-jq)
@@ -703,15 +702,14 @@ CONTENT-TYPE, ACTION, RAW-P and EXIT-CODE select it."
         (when headers
           (dothttp--insert-commented headers "\n")
           (insert "\n"))
-        (when body
-          (let ((body-start (point)))
-            (insert body)
-            (when (and (string-match-p "\\`\\s-*[{[]" body)
-                       (eq mode #'json-ts-mode))
-              ;; The text is new: skip the diff in `replace-region-contents'.
-              (let ((json-pretty-print-max-secs 0))
-                (ignore-errors
-                  (json-pretty-print body-start (point-max)))))))
+        (let ((body-start (point)))
+          (insert body)
+          (when (and (string-match-p "\\`\\s-*[{[]" body)
+                     (eq mode #'json-ts-mode))
+            ;; The text is new: skip the diff in `replace-region-contents'.
+            (let ((json-pretty-print-max-secs 0))
+              (ignore-errors
+                (json-pretty-print body-start (point-max))))))
         (goto-char (point-max))
         (unless (bolp) (insert "\n"))
         (pcase-dolist (`(,comment . ,result) jq-output)

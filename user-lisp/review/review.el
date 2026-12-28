@@ -37,7 +37,6 @@
 
 (declare-function org-capture "org-capture" (&optional goto keys))
 (declare-function org-capture-get "org-capture" (prop &optional local))
-(declare-function org-capture-target-buffer "org-capture" (file))
 (declare-function org-set-regexps-and-options "org" (&optional tags-only))
 (declare-function org-back-to-heading "org" (&optional invisible-ok))
 (declare-function org-end-of-subtree "org" (&optional invisible-ok to-heading))
@@ -72,7 +71,7 @@ after review.org is saved.  It must also submit the message, e.g.
 
 (defcustom review-capture-template
   '("r" "Review note" entry
-    (function review--goto-review-file)
+    (file review--ensure-file)
     "* TODO %(review--link)\n%(review--src-block)\n%?"
     :empty-lines 1
     :after-finalize review--after-finalize)
@@ -122,10 +121,8 @@ The captured text is the region `org-capture' stashed as :initial."
         ""
       (format "#+begin_src %s\n%s\n#+end_src\n" (review--lang) code))))
 
-(defvar review--here nil
-  "Plist (:file :line :base) of the annotated spot.
-Dynamically bound by `review-note' around the capture; :base is
-review.org's directory, so the link is relative to where it is inserted.")
+(defvar review--note-link nil
+  "Link to the annotated line, bound by `review-note' around the capture.")
 
 (defun review--make-link (file line base)
   "Return an Org link to FILE at LINE, relative to BASE."
@@ -142,14 +139,9 @@ review.org's directory, so the link is relative to where it is inserted.")
 
 (defun review--link ()
   "Return the link to the annotated line.
-Outside `review-note', use the annotation of `org-capture'."
-  (let ((file (plist-get review--here :file))
-        (line (plist-get review--here :line))
-        (base (plist-get review--here :base)))
-    (if (and file line base)
-        (review--make-link file line base)
-      (review--relativize-link
-       (or (org-capture-get :annotation) "")))))
+Without `review--note-link', use the annotation of `org-capture'."
+  (or review--note-link
+      (review--relativize-link (or (org-capture-get :annotation) ""))))
 
 (defcustom review-file-template nil
   "Contents of a new review.org, or nil for the bundled template.org.
@@ -173,11 +165,12 @@ Insert the template, activate its `#+TODO:' keywords, and apply the
     (org-set-regexps-and-options)        ; activate #+TODO
     (hack-local-variables)))             ; apply the -*- save/revert hooks
 
-(defun review--goto-review-file ()
-  "Go to the end of the project's review.org, for `org-capture'."
-  (set-buffer (org-capture-target-buffer (review-file)))
-  (review--ensure-template)
-  (goto-char (point-max)))
+(defun review--ensure-file ()
+  "Return the file name of review.org, set up from the template if empty."
+  (let ((file (review-file)))
+    (with-current-buffer (find-file-noselect file)
+      (review--ensure-template))
+    file))
 
 
 ;;; Commands
@@ -195,10 +188,10 @@ The selection (or line) is captured into the entry's `#+begin_src' block."
   (interactive)
   (pcase-let ((`(,beg . ,end) (review--bounds)))
     (let ((org-capture-initial (buffer-substring-no-properties beg end))
-          (review--here
-           (list :file buffer-file-name
-                 :line (line-number-at-pos beg)
-                 :base (review--root))))
+          (review--note-link
+           (and buffer-file-name
+                (review--make-link buffer-file-name (line-number-at-pos beg t)
+                                   (review--root)))))
       (org-capture nil (car review-capture-template)))))
 
 ;;;###autoload
@@ -268,10 +261,11 @@ TABLE maps a target file's truename to a list of (LINE STATUS NOTE).")
   "Return a list of (LINE STATUS NOTE) for FILE from review.org."
   (let ((review (review-file)))
     (when (file-exists-p review)
-      (let ((sig   (review--signal review))
-            (entry (gethash review review--db)))
-        (unless (and entry (equal (car entry) sig))
-          (setq entry (cons sig (review--parse review)))
+      (let ((entry (gethash review review--db)))
+        (unless (and entry (equal (car entry) (review--signal review)))
+          ;; The parse visits the file, which changes the kind of signal.
+          (let ((table (review--parse review)))
+            (setq entry (cons (review--signal review) table)))
           (puthash review entry review--db))
         (gethash (file-truename file) (cdr entry))))))
 
@@ -283,23 +277,25 @@ TABLE maps a target file's truename to a list of (LINE STATUS NOTE).")
   (when (buffer-live-p buffer)
     (with-current-buffer buffer
       (when review--report-fn
-        (let ((file buffer-file-name) diags)
-          (when (and file (not (review--review-file-p file)))
-            (dolist (a (review-annotations file))
-              (unless (equal (nth 1 a) "DONE")            ; ignore DONE
-                ;; `flymake-diag-region' clamps the line into the buffer and
-                ;; returns nil for a line it cannot place at all.
-                (when-let* ((region (flymake-diag-region buffer (nth 0 a)))
-                            (note (nth 2 a)))
-                  (push (flymake-make-diagnostic
-                         buffer (car region) (cdr region)
-                         :note (concat review-note-prefix
-                                       (if (string-empty-p note) "(no note)" note)))
-                        diags)))))
-          ;; :force t -- notes come from review.org, so no run token can stale them
-          (funcall review--report-fn diags
-                   :region (cons (point-min) (point-max))
-                   :force t))))))
+        ;; `flymake-diag-region' counts lines from `point-min'.
+        (without-restriction
+          (let ((file buffer-file-name) diags)
+            (when (and file (not (review--review-file-p file)))
+              (dolist (a (review-annotations file))
+                (unless (equal (nth 1 a) "DONE")
+                  ;; `flymake-diag-region' clamps the line into the buffer and
+                  ;; returns nil for a line it cannot place at all.
+                  (when-let* ((region (flymake-diag-region buffer (nth 0 a)))
+                              (note (nth 2 a)))
+                    (push (flymake-make-diagnostic
+                           buffer (car region) (cdr region)
+                           :note (concat review-note-prefix
+                                         (if (string-empty-p note) "(no note)" note)))
+                          diags)))))
+            ;; :force t -- notes come from review.org, so no run token can stale them
+            (funcall review--report-fn diags
+                     :region (cons (point-min) (point-max))
+                     :force t)))))))
 
 (defun review-flymake (report-fn &rest _)
   "Report the review notes of the buffer with REPORT-FN.
@@ -335,8 +331,8 @@ For `after-save-hook' and `after-revert-hook'."
   (interactive)
   (pcase-let* ((`(,beg . ,end) (review--bounds))
                (file buffer-file-name)
-               (lo (line-number-at-pos beg))
-               (hi (line-number-at-pos end))
+               (lo (line-number-at-pos beg t))
+               (hi (line-number-at-pos end t))
                (match (seq-find (lambda (a) (<= lo (nth 0 a) hi))
                                 (and file (review-annotations file)))))
     (unless match (user-error "No review note on these lines"))
@@ -344,6 +340,7 @@ For `after-save-hook' and `after-revert-hook'."
            (link (review--make-link file (nth 0 match)
                                     (file-name-directory review))))
       (find-file review)
+      (widen)
       (goto-char (point-min))
       (unless (search-forward link nil t)
         (user-error "Entry not found in review.org"))

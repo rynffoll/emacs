@@ -76,12 +76,13 @@
 Return nil if git exits non-zero."
   (with-temp-buffer
     ;; Discard stderr: a warning must not become the first line.
-    (when (= 0 (apply #'call-process "git" nil (list t nil) nil args))
+    (when (eql 0 (apply #'call-process "git" nil (list t nil) nil args))
       (split-string (buffer-string) "\n" t))))
 
 (defun package-report--git-ok-p (&rest args)
   "Run git ARGS in `default-directory'; return t if it exits 0."
-  (= 0 (apply #'call-process "git" nil nil nil args)))
+  ;; Not `=': the value is a string if a signal kills git.
+  (eql 0 (apply #'call-process "git" nil nil nil args)))
 
 ;; Not in the checkout of a package: the user can work in it.
 (defconst package-report--repo-cache-dir
@@ -175,7 +176,7 @@ Without tags, use `package-report--head-lag-in'."
       (when (package-report--marker-stale-p marker)
         (package-report--touch-marker marker)
         (let ((default-directory dir))
-          (ignore-errors (call-process "git" nil nil nil "fetch" "--quiet" "--tags")))))
+          (package-report--git-ok-p "fetch" "--quiet" "--tags"))))
     (or (package-report--tag-lag-in dir)
         (package-report--head-lag-in dir))))
 
@@ -212,7 +213,7 @@ only after `package-report--repo-refresh-interval'."
     (or (not (package-report--repo-stale-p dir))
         (let ((default-directory dir))
           (package-report--touch-fetched dir)
-          (= 0 (call-process "git" nil nil nil "fetch" "--quiet")))))
+          (package-report--git-ok-p "fetch" "--quiet"))))
    ((and (file-directory-p dir) (not (package-report--repo-stale-p dir)))
     nil)
    (t
@@ -220,14 +221,12 @@ only after `package-report--repo-refresh-interval'."
     ;; it, also after a failure, to delay the next attempt.
     (when (file-directory-p dir) (delete-directory dir t))
     (make-directory (file-name-parent-directory dir) t)
-    (let ((ok (= 0 (apply #'call-process "git" nil nil nil "clone" "--quiet"
-                          (append (if branch
-                                      (list "--bare" "--single-branch" "--branch" branch)
-                                    (list "--mirror"))
-                                  (list "--filter=blob:none" url dir))))))
-      (make-directory dir t)
-      (package-report--touch-fetched dir)
-      ok))))
+    (prog1 (apply #'package-report--git-ok-p "clone" "--quiet"
+                  (append (if branch
+                              (list "--bare" "--single-branch" "--branch" branch)
+                            (list "--mirror"))
+                          (list "--filter=blob:none" url dir)))
+      (package-report--touch-fetched dir)))))
 
 (defun package-report--archive-tag-lag (name url commit)
   "Return the tag lag of archive package NAME, from a cached clone of URL.

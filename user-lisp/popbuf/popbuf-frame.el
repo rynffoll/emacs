@@ -159,14 +159,11 @@ A shown tab is replaced by its neighbor first, so the child frame is not
 deleted with it.  Not the default buffer: killing it closes the child
 frame, and `popbuf-frame' shows a new one.  On `kill-buffer-hook'."
   (when popbuf-frame--pin
-    (let* ((buffer (current-buffer))
-           (tabs (popbuf-frame-tabs))
-           (pos (seq-position tabs buffer))
-           (rest (remq buffer tabs)))
-      (when (and pos rest popbuf-frame--pinned
-                 (eq buffer (popbuf-frame--shown-buffer)))
-        (popbuf--switch-to-tab (popbuf-frame--window)
-                               (nth (min pos (1- (length rest))) rest))))
+    (when-let* ((popbuf-frame--pinned)
+                (buffer (current-buffer))
+                ((eq buffer (popbuf-frame--shown-buffer)))
+                (neighbor (popbuf--neighbor-tab buffer (popbuf-frame-tabs))))
+      (popbuf--switch-to-tab (popbuf-frame--window) neighbor))
     (kill-local-variable 'popbuf-frame--pin)
     (tab-line-force-update t)))
 
