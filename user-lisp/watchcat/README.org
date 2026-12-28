@@ -1,0 +1,73 @@
+#+title: watchcat
+#+author: Ruslan Kamashev
+
+An agent that watches the agents.  =watchcat= opens a tab with two
+windows:
+
+- the tree of =tab-bar-tree-agents=, with the yard above it;
+- the watchcat, an agent session.  Ask it what the other sessions do, and
+  which of them need you.
+
+[[file:images/watchcat.gif]]
+
+* Yard
+
+The yard shows each session as a think tank in the color of its tab.  The
+sessions of a tab or a tab group stand together.  The sessions of a
+repository have the same sprite.  The watchcat is a tachikoma with a halo.
+
+| Status    | In the yard                                          |
+|-----------+------------------------------------------------------|
+| =working= | writes code through a cable, or solves a graph       |
+| =done=    | has a check mark in its eyes                         |
+| =blocked= | has an exclamation mark in its eyes                  |
+| =error=   | has crosses in its eyes, and makes sparks            |
+| =idle=    | sleeps                                               |
+
+The sessions of the line at point have a colored shadow.  A click on a
+session goes to its line.
+
+=watchcat-gallery= shows all sprites and animations:
+
+[[file:images/gallery.gif]]
+
+The yard needs a graphical display and the canvas images of Emacs 32.
+
+* Watchcat
+
+The session runs in =watchcat-directory=, by default the directory of this
+package:
+
+- =SOUL.md= has the character and the rules of the watchcat;
+- =MEMORY.md= has what you tell it to remember;
+- =CLAUDE.md= and =AGENTS.md= point the agents to these files.
+
+The directory must be the root of a project.  Here, =.project= marks it,
+see =project-vc-extra-root-markers=.
+
+The watchcat reads the state of the sessions through =emacsclient=, thus
+Emacs must run as a server:
+
+#+begin_src sh
+emacsclient --eval '(watchcat-report)'
+#+end_src
+
+The report has the status, the last message and the last events of each
+session.  It marks a session that is quiet for longer than its limit in
+=watchcat-quiet-times=.  The rules tell the watchcat not to write to other
+sessions.
+
+* Configuration
+
+#+begin_src emacs-lisp
+(use-package watchcat
+  :config
+  (setq watchcat-backend 'claude))
+#+end_src
+
+| Option                 | Sets                                             |
+|------------------------+--------------------------------------------------|
+| =watchcat-directory=   | the directory of the session                     |
+| =watchcat-backend=     | the agent, by default =agents-default-backend=   |
+| =watchcat-scale=       | the largest size of an art pixel                 |
+| =watchcat-quiet-times= | the limits for quiet sessions, for each status   |

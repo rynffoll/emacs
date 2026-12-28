@@ -634,7 +634,7 @@ or nil.  COLORS and MIRRORED are those of `watchcat-scene--row'."
   (mod (logxor (* (+ a 7) 7919) (* (+ b 3) 104729)) 9973))
 
 (defconst watchcat-scene--halo
-  (let ((center-y 34)
+  (let ((center-y 42)
         (radius 46)
         ;; An ordered dither: the pixels of a cell change one by one.
         (thresholds [[0 8 2 10] [12 4 14 6] [3 11 1 9] [15 7 13 5]]))

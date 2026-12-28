@@ -5,7 +5,7 @@ help:
 	@echo "  make test           - Run config, test-config, and all ERT suites"
 	@echo "  make test-config    - Test that config loads without errors"
 	@echo "  make test-NAME      - Run the ERT suite test/NAME-tests.el"
-	@echo "  make images         - Draw the tab-bar images in the running Emacs"
+	@echo "  make images         - Draw the tab-bar images in the running Emacs, and those of watchcat"
 	@echo "  make install-skills - Install the shared skills into ~/.claude/skills"
 
 .PHONY: config
@@ -47,3 +47,4 @@ images:
 	for f in scripts/tab-bar-images-*.el; do \
 	  emacsclient -e "(load \"$(CURDIR)/$$f\" nil t)" || exit 1; \
 	done
+	emacs -Q --batch -L user-lisp/watchcat -l scripts/watchcat-images.el
