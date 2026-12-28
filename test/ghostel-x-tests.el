@@ -26,15 +26,53 @@
     notification))
 
 (ert-deftest ghostel-x-test-title ()
-  "The title has the project; without a title, the buffer name."
+  "The title has the project, the program and a different terminal title."
   (let ((project-find-functions (list (lambda (_) '(transient . "/tmp/proj/")))))
     (should (equal (plist-get (ghostel-x-tests--notify nil "app" "") :title)
-                   "proj: app")))
+                   "proj: app"))
+    (cl-letf (((default-value 'ghostel-title) "Fix it"))
+      (should (equal (plist-get (ghostel-x-tests--notify nil "app" "") :title)
+                     "proj: app · Fix it"))
+      (should (equal (plist-get (ghostel-x-tests--notify nil "Fix it" "") :title)
+                     "proj: Fix it"))))
   (let ((project-find-functions nil))
     (should (equal (plist-get (ghostel-x-tests--notify nil "app" "") :title)
                    "app"))
     (should (equal (plist-get (ghostel-x-tests--notify nil "" "") :title)
                    "term"))))
+
+(ert-deftest ghostel-x-test-replace ()
+  "A notification replaces the last one of the same terminal only."
+  (let ((id 0) replaced)
+    (cl-letf (((symbol-function 'display-graphic-p) #'always)
+              ((symbol-function 'macos-notifications-notify)
+               (lambda (&rest args)
+                 (push (plist-get args :replaces-id) replaced)
+                 (or (plist-get args :replaces-id) (incf id)))))
+      (dotimes (_ 2)
+        (with-temp-buffer
+          (ghostel-x-notify-macos "app" "")
+          (ghostel-x-notify-macos "app" ""))))
+    (should (equal (nreverse replaced) '(nil 1 nil 2)))))
+
+(ert-deftest ghostel-x-test-close ()
+  "The notification closes when the status leaves the notify states."
+  (let (closed)
+    (cl-letf (((symbol-function 'display-graphic-p) #'always)
+              ((symbol-function 'macos-notifications-notify)
+               (lambda (&rest _) 7))
+              ((symbol-function 'macos-notifications-close)
+               (lambda (id) (push id closed)))
+              (ghostel-program-status-functions nil))
+      (with-temp-buffer
+        (ghostel-x-notify-macos "app" "")
+        (ghostel-set-program-status '(("" :state working)))
+        (should-not closed)
+        (ghostel-set-program-status '(("" :state done)))
+        (ghostel-set-program-status '(("" :state blocked)))
+        (should-not closed)
+        (ghostel-set-program-status '(("" :state idle)))
+        (should (equal closed '(7)))))))
 
 (ert-deftest ghostel-x-test-body ()
   "The emoji of the status precedes the body."

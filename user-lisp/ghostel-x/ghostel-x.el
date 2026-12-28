@@ -26,7 +26,8 @@
 ;; Functions for `ghostel-notification-functions':
 ;;
 ;; - `ghostel-x-notify-macos' shows a macOS notification with the status
-;;   of the terminal; a click goes to the terminal in its project's tab;
+;;   of the terminal, and closes it when you see the result or answer
+;;   the program; a click goes to the terminal in its project's tab;
 ;; - `ghostel-x-notify-taskbar' flashes the icon in the taskbar.
 ;;
 ;; `ghostel-x-send-escape' sends Escape to the terminal.  Bind it if
@@ -55,23 +56,50 @@
     (tab-bar-status--show-buffer buffer)
     (select-frame-set-input-focus (selected-frame))))
 
+(defvar-local ghostel-x--notification-id nil
+  "Id of the last macOS notification of this terminal, or nil.")
+
+(defun ghostel-x--close-notification (_id old _new)
+  "Close the notification when the status leaves the notify states.
+These are `ghostel-status-notify-states'.  OLD is the record before the
+change.
+`ghostel-x-notify-macos' adds this to `ghostel-program-status-functions'."
+  (when (and ghostel-x--notification-id
+             (memq (plist-get old :state) ghostel-status-notify-states)
+             (not (ghostel-status-buffer-state (current-buffer))))
+    (macos-notifications-close ghostel-x--notification-id)
+    (setq ghostel-x--notification-id nil)))
+
 ;;;###autoload
 (defun ghostel-x-notify-macos (title body)
   "Show a macOS notification with TITLE and BODY for the current terminal.
-The project name precedes TITLE; an empty TITLE becomes the buffer name.
-The emoji of the status, from `tab-bar-status-system-taskbar-badge-alist',
-precedes BODY.  Do nothing without a macOS GUI frame."
+The notification replaces the last one of the terminal.  It closes when
+the status of the terminal leaves `ghostel-status-notify-states'.
+
+Its title is \"PROJECT: TITLE · TERMINAL-TITLE\".  If TITLE is empty, use
+the buffer name.  The emoji of the status, from
+`tab-bar-status-system-taskbar-badge-alist', precedes BODY.
+
+Do nothing without a macOS GUI frame."
   (when (and (fboundp 'macos-notifications-notify)
              (seq-some #'display-graphic-p (frame-list)))
     (let* ((buffer (current-buffer))
            (project (project-current))
+           (title (if (string-empty-p title) (buffer-name) title))
            (emoji (car (alist-get (ghostel-status-buffer-state buffer)
                                   tab-bar-status-system-taskbar-badge-alist))))
-      (macos-notifications-notify
-       :title (concat (and project (concat (project-name project) ": "))
-                      (if (string-empty-p title) (buffer-name) title))
-       :body (if emoji (concat emoji " " body) body)
-       :on-action (lambda (_id _key) (ghostel-x--switch-to-buffer buffer))))))
+      (setq ghostel-x--notification-id
+            (macos-notifications-notify
+             :title (concat (and project (concat (project-name project) ": "))
+                            (string-join
+                             (delete-dups (delq nil (list title ghostel-title)))
+                             " · "))
+             :body (if emoji (concat emoji " " body) body)
+             :replaces-id ghostel-x--notification-id
+             :on-action (lambda (_id _key)
+                          (ghostel-x--switch-to-buffer buffer))))
+      (add-hook 'ghostel-program-status-functions
+                #'ghostel-x--close-notification nil t))))
 
 ;;;###autoload
 (defun ghostel-x-notify-taskbar (_title _body)
