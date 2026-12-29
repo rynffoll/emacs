@@ -397,7 +397,7 @@ Return their buffer."
     (select-window (split-window-below (round (* 0.6 (window-total-height)))))
     (if session
         (switch-to-buffer (agents-session-buffer session) nil t)
-      (agents t nil nil watchcat-backend))
+      (agents-new nil nil watchcat-backend))
     (tab-bar-tree-agents-update)))
 
 (provide 'watchcat)

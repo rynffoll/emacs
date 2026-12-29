@@ -291,7 +291,7 @@ The cat starts in its directory, also inside a project."
       (make-directory (expand-file-name ".git" dir))
       (make-directory watchcat-directory)
       (make-empty-file (expand-file-name ".project" watchcat-directory))
-      (cl-letf (((symbol-function 'agents)
+      (cl-letf (((symbol-function 'agents-new)
                  (lambda (&rest _)
                    (incf started)
                    (switch-to-buffer (generate-new-buffer "cat"))

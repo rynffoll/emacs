@@ -71,8 +71,8 @@
 (ert-deftest agents-test-buffer-names ()
   "The name tells project, agent and session name."
   (agents-tests--with-project
-    (dotimes (_ 2) (agents t))
-    (agents t "test")
+    (dotimes (_ 2) (agents-new))
+    (agents-new "test")
     (should (equal (agents-tests--buffer-names (agents-sessions))
                    '("*proj-agents[claude:test]*" "*proj-agents[claude]*"
                      "*proj-agents[claude]*<2>")))
@@ -115,7 +115,7 @@
     (let ((project (project-current)))
       (let ((project-find-functions nil)
             (default-directory parent))
-        (agents t))
+        (agents-new))
       (should (length= (agents-sessions) 2))
       (should (equal (agents-tests--buffer-names (agents-sessions project))
                      '("*proj-agents[claude]*"))))))
@@ -127,7 +127,7 @@
       (agents)
       (let ((project-find-functions nil)
             (default-directory parent))
-        (agents t))
+        (agents-new))
       (should-not (funcall (plist-get agents-consult-project-source :enabled))))
     (cl-flet ((names (source)
                 (sort (mapcar #'car (funcall (plist-get source :items))))))
@@ -138,12 +138,12 @@
                      '("*proj-agents[claude]*"))))))
 
 (ert-deftest agents-test-choose-session ()
-  "The session is the current, the only, the visible or the picked one."
+  "The session is the current, the only, the visible or the chosen one."
   (agents-tests--with-project
     (should-not (agents--choose-session))
-    (let* ((a (progn (agents t "a") (agents-current-session)))
+    (let* ((a (progn (agents-new "a") (agents-current-session)))
            (_ (should (eq (with-temp-buffer (agents--choose-session)) a)))
-           (b (progn (agents t "b") (agents-current-session))))
+           (b (progn (agents-new "b") (agents-current-session))))
       (with-current-buffer (agents-session-buffer a)
         (should (eq (agents--choose-session) a))
         ;; The menu can be for another project.
@@ -214,7 +214,7 @@
   "Every send command asks for the session before the prompt."
   (agents-tests--with-project
     (agents)
-    (agents t "two")
+    (agents-new "two")
     (agents-tests--in-file "a.el" "1\n"
       (switch-to-buffer (current-buffer))
       (delete-other-windows)
@@ -252,7 +252,7 @@
                  (lambda (&rest _) (incf asked) a)))
         (agents-send-prompt "a")
         (should (= asked 0))
-        (agents t "two")
+        (agents-new "two")
         (agents-send-prompt "b")
         (should (= asked 1))
         (switch-to-buffer (agents-session-buffer a))
@@ -271,11 +271,12 @@
       (cl-letf (((symbol-function 'agents--start)
                  (lambda (backend action &rest args)
                    (push (list backend action args) starts))))
-        (dolist (keys '("r" "A f" "n x RET" "n RET" "A a"))
+        (dolist (keys '("r" "C-u r" "A f" "n x RET" "n RET" "A a"))
           (execute-kbd-macro
            (kbd (concat "M-x agents-menu RET " keys)))))
       (should (equal (nreverse starts)
                      '((claude resume (:latest t))
+                       (claude resume (:latest nil))
                        (other  fork   (:latest t))
                        (other  start  (:name "x" :prompt nil))
                        (other  start  (:name nil :prompt nil))
@@ -289,12 +290,18 @@
       (execute-kbd-macro (kbd "M-x agents-menu RET p h i RET"))
       (should (equal (mapcar #'caddr agents-tests--log) '(nil "hi "))))))
 
+(ert-deftest agents-test-menu-label ()
+  "The labels tell what a prefix argument changes."
+  (dolist (case '((nil . "resume last") ((4) . "resume choose")))
+    (let ((prefix-arg (car case)))
+      (should (equal (agents--menu-label "resume") (cdr case))))))
+
 (ert-deftest agents-test-menu-heading ()
   "The heading has the project and its session count, unless that is 0."
   (agents-tests--with-project
     (dolist (heading '("Agents: proj" "Agents: proj (1 session)"))
       (should (equal (agents--menu-heading) heading))
-      (agents t))
+      (agents-new))
     (let ((project-find-functions nil))
       (should (equal (agents--menu-heading)
                      (format "Agents: %s (2 sessions)"

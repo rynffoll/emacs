@@ -20,22 +20,24 @@ The agent keeps its own interface.
 
 | Command         | Does                                          | With =C-u=             |
 |-----------------+-----------------------------------------------+------------------------|
-| =agents=        | switch to the project's session, or start one | start a new one, named |
-| =agents-resume= | resume the project's latest conversation      | pick one in the CLI    |
-| =agents-fork=   | fork the latest conversation into a new one   | pick one in the CLI    |
+| =agents=        | switch to the project's session, or start one |                        |
+| =agents-new=    | start a new session and read its name          |                        |
+| =agents-resume= | resume the project's latest conversation      | choose one in the CLI  |
+| =agents-fork=   | fork the latest conversation into a new one   | choose one in the CLI  |
 | =agents-send=   | send a prompt, about the region or the file   |                        |
 | =agents-menu=   | show the commands and choose the agent        |                        |
 
 #+begin_example
 Agents: emacs (2 sessions)
-Session    Send       Options
- a switch   s send     A agent [claude|codex]
- n new      p prompt
- r resume
- f fork
+Session         Send       Options
+ a switch        s send     A agent [claude|codex]
+ n new           p prompt   C-u last/choose
+ r resume last
+ f fork last
 #+end_example
 
-=n= reads a session name, which can be empty.  =A= changes
+=n= reads a session name, which can be empty.  After =C-u=, =r= and =f=
+change to =resume choose= and =fork choose=.  =A= changes
 =agents-default-backend= until Emacs restarts.
 
 Outside a project, sessions run in =default-directory=.  To end a
@@ -78,7 +80,7 @@ Agents and terminals are symbols.  Their methods are in the library
 Agent methods:
 
 #+begin_src emacs-lisp
-;; Required.  NAME and PROMPT can be nil.  If LATEST is nil, the user picks
+;; Required.  NAME and PROMPT can be nil.  If LATEST is nil, the user chooses
 ;; a conversation in the CLI.
 (agents-backend-command BACKEND 'start  :name NAME :prompt PROMPT)
 (agents-backend-command BACKEND 'resume :latest LATEST)

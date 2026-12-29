@@ -66,7 +66,7 @@ ACTION and its keyword arguments are one of:
 
   `start'   :name :prompt  a new session; both are strings or nil
   `resume'  :latest        the latest conversation in `default-directory';
-                           if nil, the user picks one in the CLI
+                           if nil, the user chooses one in the CLI
   `fork'    :latest        like `resume', but into a new conversation
 
 Return nil, the default, if BACKEND does not support ACTION."
@@ -173,7 +173,7 @@ If PROJECT is non-nil, return only its sessions."
 (defun agents--choose-session ()
   "Return a session of the project, or nil if there is none.
 That is the current buffer's, else the only one shown in this frame,
-else the only one, else one the user picks."
+else the only one, else one the user chooses."
   (let* ((sessions (agents--project-sessions))
          (shown (seq-filter (lambda (session)
                               (get-buffer-window
@@ -232,42 +232,45 @@ For ACTION and ARGS, see `agents-backend-command'."
 
 ;;; Commands
 
+;;;###autoload
+(defun agents ()
+  "Switch to the project's agent session, or start one.
+Outside a project, use `default-directory'."
+  (interactive)
+  (if-let* ((session (agents--choose-session)))
+      (agents--pop-to-buffer (agents-session-buffer session))
+    (agents-new)))
+
 (defun agents--read-name ()
   "Read a session name; return nil if it is empty."
   (let ((name (string-trim (read-string "Session name (empty for none): "))))
     (unless (string-empty-p name) name)))
 
 ;;;###autoload
-(defun agents (&optional new name prompt backend)
-  "Switch to the project's agent session, or start one.
-If NEW is non-nil, always start one.  Interactively, a prefix argument
-sets NEW and reads NAME.  Outside a project, use `default-directory'.
-
-NAME, PROMPT and BACKEND are a new session's name, first message and
-agent.  BACKEND defaults to `agents-default-backend'."
-  (interactive (list current-prefix-arg
-                     (and current-prefix-arg (agents--read-name))))
-  (if-let* ((session (and (not new) (agents--choose-session))))
-      (agents--pop-to-buffer (agents-session-buffer session))
-    (agents--start (or backend agents-default-backend)
-                   'start :name name :prompt prompt)))
+(defun agents-new (&optional name prompt backend)
+  "Start a session called NAME in the project.
+PROMPT is its first message.  BACKEND is its agent, by default
+`agents-default-backend'."
+  (interactive (list (agents--read-name)))
+  (agents--start (or backend agents-default-backend)
+                 'start :name name :prompt prompt))
 
 ;;;###autoload
-(defun agents-resume (&optional pick backend)
+(defun agents-resume (&optional choose backend)
   "Resume the project's latest conversation in a new session.
-If PICK (interactively, the prefix argument) is non-nil, the user picks
-one in the CLI.  For BACKEND, see `agents'."
+If CHOOSE (interactively, the prefix argument) is non-nil, the user chooses
+one in the CLI.  For BACKEND, see `agents-new'."
   (interactive "P")
   (agents--start (or backend agents-default-backend)
-                 'resume :latest (not pick)))
+                 'resume :latest (not choose)))
 
 ;;;###autoload
-(defun agents-fork (&optional pick backend)
+(defun agents-fork (&optional choose backend)
   "Fork the project's latest conversation into a new session.
-For PICK and BACKEND, see `agents-resume'."
+For CHOOSE and BACKEND, see `agents-resume'."
   (interactive "P")
   (agents--start (or backend agents-default-backend)
-                 'fork :latest (not pick)))
+                 'fork :latest (not choose)))
 
 
 ;;; Send
@@ -373,10 +376,10 @@ In a file buffer, it starts with a reference to the region or the file."
   :description "agent"
   :format      " %k %d %v")
 
-(transient-define-suffix agents--menu-new (name)
-  "Start a session called NAME."
-  (interactive (list (agents--read-name)))
-  (agents t name))
+(defun agents--menu-label (action)
+  "Return the label of ACTION, which takes the latest conversation.
+After \\`C-u', the user chooses one."
+  (concat action (if prefix-arg " choose" " last")))
 
 (defun agents--menu-heading ()
   "Return the project, or the directory outside one, and its session count.
@@ -399,16 +402,17 @@ Omit the count if it is 0."
   [:description agents--menu-heading
    ["Session"
     ("a" "switch" agents)
-    ("n" "new"    agents--menu-new)
-    ("r" "resume" agents-resume)
-    ("f" "fork"   agents-fork)]
+    ("n" "new"    agents-new)
+    ("r" (lambda () (agents--menu-label "resume")) agents-resume)
+    ("f" (lambda () (agents--menu-label "fork"))   agents-fork)]
    ["Send"
     :inapt-if-not agents--project-sessions
     ("s" "send"   agents-send)
     ("p" "prompt" agents-send-prompt)]
    ["Options"
-    :if (lambda () (length> agents-backends 1))
-    ("A" agents--menu-backend)]]
+    ("A" agents--menu-backend
+     :if (lambda () (length> agents-backends 1)))
+    ("C-u" "last/choose" universal-argument :transient t)]]
   (interactive)
   ;; `project-switch-project' sets the project only until the menu shows.
   (transient-setup 'agents-menu nil nil :scope (agents--directory)))
