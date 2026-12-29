@@ -101,30 +101,23 @@ one."
   "Return PROJECT's root as an absolute directory name."
   (file-name-as-directory (expand-file-name (project-root project))))
 
-(defvar tab-bar-project--repository-cache (make-hash-table :test #'equal)
-  "Repository directory of each root.")
-
-(defvar tab-bar-project--group-cache (make-hash-table :test #'equal)
-  "(FUNCTION . ROOT) -> the group FUNCTION gives the project at ROOT.")
-
 (defun tab-bar-project--repository (root)
   "Return the git repository directory of working tree ROOT.
 ROOT itself, unless ROOT is a linked working tree."
-  (with-memoization (gethash root tab-bar-project--repository-cache)
-    ;; PERF: Parse the `.git' file; no git subprocess.
-    (let ((dotgit (expand-file-name ".git" root)))
-      ;; A directory name, so ROOT with or without a trailing slash
-      ;; gives the same result.
-      (file-name-as-directory
-       (or (and (file-regular-p dotgit)
-                (with-temp-buffer
-                  (ignore-errors (insert-file-contents dotgit))
-                  (goto-char (point-min))
-                  (when (re-search-forward
-                         "gitdir: \\(.+?\\)/\\(?:\\.git/\\)?worktrees/" nil t)
-                    ;; Handle "git worktree add --relative-paths".
-                    (expand-file-name (match-string 1) root))))
-           root)))))
+  ;; PERF: Parse the `.git' file; no git subprocess.
+  (let ((dotgit (expand-file-name ".git" root)))
+    ;; A directory name, so ROOT with or without a trailing slash
+    ;; gives the same result.
+    (file-name-as-directory
+     (or (and (file-regular-p dotgit)
+              (with-temp-buffer
+                (ignore-errors (insert-file-contents dotgit))
+                (goto-char (point-min))
+                (when (re-search-forward
+                       "gitdir: \\(.+?\\)/\\(?:\\.git/\\)?worktrees/" nil t)
+                  ;; Handle "git worktree add --relative-paths".
+                  (expand-file-name (match-string 1) root))))
+         root))))
 
 ;;;###autoload
 (defun tab-bar-project-group-by-repository (project)
@@ -244,11 +237,8 @@ Return non-nil if the tab was created."
 (defun tab-bar-project--root-group (root)
   "Return the group of the project at ROOT, or nil.
 Per `tab-bar-project-group-function'."
-  ;; PERF: Finding a project walks the file system.
-  (with-memoization (gethash (cons tab-bar-project-group-function root)
-                             tab-bar-project--group-cache)
-    (when-let* ((project (tab-bar-project--project root)))
-      (funcall tab-bar-project-group-function project))))
+  (when-let* ((project (tab-bar-project--project root)))
+    (funcall tab-bar-project-group-function project)))
 
 (defun tab-bar-project--group-tabs (group)
   "Return the project tabs in GROUP or, without a group, of a project in it."

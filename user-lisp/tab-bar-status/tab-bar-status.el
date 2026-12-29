@@ -124,7 +124,7 @@ line.  Text of `blinker-string' in a buffer blinks without it."
                 (lambda (entry status) (eq (car entry) status))))
 
 (defvar tab-bar-status--entries 'unset
-  "Value of `tab-bar-status--entries', or `unset'.
+  "Cache of the function `tab-bar-status-entries', or `unset'.
 Reset by `tab-bar-status-update'.")
 
 (defun tab-bar-status--collect ()
@@ -147,7 +147,7 @@ order.  Drop statuses not in the alist."
           :key (lambda (entry)
                  (tab-bar-status--rank (tab-bar-status--of entry))))))
 
-(defun tab-bar-status--entries ()
+(defun tab-bar-status-entries ()
   "Return the entries of live buffers, see `tab-bar-status--collect'.
 Collect them once per `tab-bar-status-update'."
   (when (eq tab-bar-status--entries 'unset)
@@ -155,7 +155,7 @@ Collect them once per `tab-bar-status-update'."
   (seq-filter (lambda (entry) (buffer-live-p (car entry)))
               tab-bar-status--entries))
 
-(defun tab-bar-status--tab-entries (tab entries)
+(defun tab-bar-status-tab-entries (tab entries)
   "Return the elements of ENTRIES that show on TAB."
   (seq-filter (lambda (entry)
                 (funcall tab-bar-status-tab-predicate tab
@@ -170,14 +170,14 @@ Collect them once per `tab-bar-status-update'."
 (defun tab-bar-status--tab-statuses (tab tab-entries)
   "Return the statuses of TAB with an indicator.
 They are in the order of `tab-bar-status-alist'.  TAB-ENTRIES are
-TAB's elements of `tab-bar-status--entries'."
+TAB's elements of `tab-bar-status-entries'."
   (let ((statuses (append (tab-bar-status--marks tab)
                           (mapcar #'tab-bar-status--of tab-entries))))
     (seq-keep (pcase-lambda (`(,status ,indicator))
                 (and indicator (memq status statuses) status))
               tab-bar-status-alist)))
 
-(defun tab-bar-status--superscript (n)
+(defun tab-bar-status-superscript (n)
   "Return natural number N as a superscript digit, or \"⁹⁺\" if above 9."
   (if (> n 9)
       "⁹⁺"
@@ -190,12 +190,12 @@ indicators."
   (pcase-let ((`(,indicator ,face) (alist-get status tab-bar-status-alist)))
     (apply #'propertize
            (concat (or (alist-get status strings) indicator)
-                   (and count (tab-bar-status--superscript count)))
+                   (and count (tab-bar-status-superscript count)))
            'face face
            (and count
                 (list 'help-echo (format "%s: %d" status count))))))
 
-(defun tab-bar-status--blinking-indicator (status reported
+(defun tab-bar-status-blinking-indicator (status reported
                                                   &optional count strings)
   "Return the indicator of STATUS, blinking if it is reported and blinks.
 REPORTED non-nil means a buffer reports STATUS, not only a mark; it
@@ -205,7 +205,7 @@ STRINGS are as in `tab-bar-status--indicator'; COUNT does not blink."
     (if (and reported (memq status tab-bar-status-blink-statuses))
         (let ((end (- (length indicator)
                       (if count
-                          (length (tab-bar-status--superscript count))
+                          (length (tab-bar-status-superscript count))
                         0))))
           (concat (blinker-string (substring indicator 0 end))
                   (substring indicator end)))
@@ -217,7 +217,7 @@ STRINGS are as in `tab-bar-status--indicator'; COUNT does not blink."
        (seq-some (lambda (entry)
                    (memq (tab-bar-status--of entry)
                          tab-bar-status-blink-statuses))
-                 (tab-bar-status--entries))))
+                 (tab-bar-status-entries))))
 
 (defun tab-bar-status--blink ()
   "Redisplay blinking indicators; return non-nil if a status blinks.
@@ -234,8 +234,7 @@ For `blinker-start'."
 (defun tab-bar-status--affixate (candidates)
   "Return status CANDIDATES with their indicator as prefix.
 The suffix is \"on\" for a mark of the current tab."
-  (let ((marks (tab-bar-status--marks
-                (assq 'current-tab (funcall tab-bar-tabs-function))))
+  (let ((marks (tab-bar-status--marks (tab-bar--current-tab-find)))
         ;; Align the suffix past the longest name.
         (width (+ 2 (apply #'max 0 (mapcar #'string-width candidates)))))
     (mapcar (lambda (candidate)
@@ -262,10 +261,10 @@ The suffix is \"on\" for a mark of the current tab."
 Sort them by their first status, in the order of `tab-bar-status-alist';
 among equal statuses, the most recently selected tab comes first.
 BUFFER has the tab's first status, or is nil if that status is a mark."
-  (let ((entries (tab-bar-status--entries))
+  (let ((entries (tab-bar-status-entries))
         candidates)
     (dolist (tab (tab-bar--tabs-recent))
-      (let* ((tab-entries (tab-bar-status--tab-entries tab entries))
+      (let* ((tab-entries (tab-bar-status-tab-entries tab entries))
              (status (car (tab-bar-status--tab-statuses tab tab-entries))))
         (when status
           (push (list (tab-bar-status--rank status) tab
@@ -276,7 +275,7 @@ BUFFER has the tab's first status, or is nil if that status is a mark."
     (mapcar (pcase-lambda (`(,_rank ,tab ,buffer)) (cons tab buffer))
             (sort (nreverse candidates) :key #'car))))
 
-(defun tab-bar-status--show-buffer (buffer)
+(defun tab-bar-status-show-buffer (buffer)
   "Select BUFFER's window in the selected frame, or pop to BUFFER."
   (if-let* ((window (get-buffer-window buffer)))
       (select-window window)
@@ -298,7 +297,19 @@ Backends call this when a status changes, or when
 (defun tab-bar-status-progresses ()
   "Return the progress of every buffer that reports one."
   (seq-keep (lambda (entry) (plist-get (cdr entry) :progress))
-            (tab-bar-status--entries)))
+            (tab-bar-status-entries)))
+
+(defun tab-bar-status-format-counts (counts reported &optional strings)
+  "Return the indicators of COUNTS, an alist of statuses and numbers.
+REPORTED is the list of statuses that can blink.  STRINGS is as in
+`tab-bar-status-summary'."
+  (mapconcat (lambda (entry)
+               (tab-bar-status-blinking-indicator
+                (car entry) (memq (car entry) reported)
+                (alist-get (car entry) counts) strings))
+             (seq-filter (lambda (entry) (assq (car entry) counts))
+                         tab-bar-status-alist)
+             " "))
 
 ;;;###autoload
 (defun tab-bar-status-summary (tabs &optional face strings)
@@ -307,23 +318,15 @@ If FACE is non-nil, append it to the faces of the whole string.  STRINGS
 is an alist of statuses and strings to show instead of their indicators.
 Indicators of `tab-bar-status-blink-statuses' that a buffer of TABS
 reports blink, their counts do not."
-  (let ((entries (tab-bar-status--entries))
+  (let ((entries (tab-bar-status-entries))
         counts reported)
     (dolist (tab tabs)
-      (let ((tab-entries (tab-bar-status--tab-entries tab entries)))
+      (let ((tab-entries (tab-bar-status-tab-entries tab entries)))
         (dolist (status (tab-bar-status--tab-statuses tab tab-entries))
           (incf (alist-get status counts 0)))
         (setq reported (nconc (mapcar #'tab-bar-status--of tab-entries)
                               reported))))
-    (let ((summary
-           (mapconcat
-            (lambda (entry)
-              (tab-bar-status--blinking-indicator
-               (car entry) (memq (car entry) reported)
-               (alist-get (car entry) counts) strings))
-            (seq-filter (lambda (entry) (assq (car entry) counts))
-                        tab-bar-status-alist)
-            " ")))
+    (let ((summary (tab-bar-status-format-counts counts reported strings)))
       (when face
         (add-face-text-property 0 (length summary) face t summary))
       summary)))
@@ -342,13 +345,13 @@ and before the hint and face formatters, so the hint precedes the name
 and the tab face covers the indicators.  Indicators of
 `tab-bar-status-blink-statuses' that a buffer of TAB reports blink; a
 mark does not."
-  (let ((tab-entries (tab-bar-status--tab-entries
-                      tab (tab-bar-status--entries))))
+  (let ((tab-entries (tab-bar-status-tab-entries
+                      tab (tab-bar-status-entries))))
     (if-let* ((statuses (tab-bar-status--tab-statuses tab tab-entries)))
         (let ((reported (mapcar #'tab-bar-status--of tab-entries)))
           (concat name " "
                   (mapconcat (lambda (status)
-                               (tab-bar-status--blinking-indicator
+                               (tab-bar-status-blinking-indicator
                                 status (memq status reported)))
                              statuses " ")))
       name)))
@@ -372,7 +375,7 @@ formatters, e.g. `tab-bar-theme-tab-group-format-functions'."
 They are in the order of `tab-bar-status-alist'.  For
 `tab-bar-tree-tab-nodes-function'."
   (seq-keep (lambda (entry) (plist-get (cdr entry) :message))
-            (tab-bar-status--tab-entries tab (tab-bar-status--entries))))
+            (tab-bar-status-tab-entries tab (tab-bar-status-entries))))
 
 ;;;###autoload
 (defun tab-bar-status-toggle (status)
@@ -394,7 +397,7 @@ indicator; marks of the tab are marked \"on\"."
               (affixation-function . tab-bar-status--affixate)
               (display-sort-function . identity)))
            nil t))))
-  (let* ((tab (assq 'current-tab (funcall tab-bar-tabs-function)))
+  (let* ((tab (tab-bar--current-tab-find))
          (marks (tab-bar-status--marks tab)))
     ;; Use the cdr so a new entry goes after the tab's type symbol.  No
     ;; marks: drop the entry, so desktop saves none.
@@ -410,7 +413,7 @@ They are in the order of `tab-bar-status-alist'."
   (when-let* ((tab (seq-find (lambda (tab) (equal (alist-get 'name tab) name))
                              (funcall tab-bar-tabs-function))))
     (tab-bar-status--tab-statuses
-     tab (tab-bar-status--tab-entries tab (tab-bar-status--entries)))))
+     tab (tab-bar-status-tab-entries tab (tab-bar-status-entries)))))
 
 (defun tab-bar-status--tab-annotation (name)
   "Return the indicators of tab NAME as an annotation."
@@ -453,7 +456,7 @@ first status, then most recently selected; the first is the default."
       (user-error "No tab %s with a status" name))
     (tab-bar-select-tab (1+ (tab-bar--tab-index tab)))
     (when buffer
-      (tab-bar-status--show-buffer buffer))))
+      (tab-bar-status-show-buffer buffer))))
 
 (provide 'tab-bar-status)
 ;;; tab-bar-status.el ends here

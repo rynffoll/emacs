@@ -183,23 +183,6 @@ A nil TAB answers nil without asking the tab policy function."
       (face-spec-set 'tab-bar-theme-color-1 nil 'face-override-spec)
       (tab-bar-theme--drop-pairs))))
 
-(ert-deftest tab-bar-theme-test-last-color-cache ()
-  "Asking for the same tab, index, and axis twice runs the policy once."
-  (tab-theme-tests--with-mode
-    (let* ((tab-bar-theme-tab-colors t)
-           (calls 0)
-           (tab-bar-theme-tab-color-face-function
-            (lambda (tab)
-              (incf calls)
-              (and (alist-get 'mine tab) 'tab-bar-theme-color-3)))
-           (a (tab-theme-tests--tab 'tab "a" '(mine . t))))
-      (tab-bar-theme--tab-color-face a 1 'tabs)
-      (tab-bar-theme--tab-color-face a 1 'tabs)
-      (should (= calls 1))
-      (tab-bar-theme--tab-color-face (tab-theme-tests--tab 'tab "b") 2 'tabs)
-      (tab-bar-theme--tab-color-face a 1 'tabs)
-      (should (= calls 3)))))
-
 (ert-deftest tab-bar-theme-test-set-tab-color-command ()
   "`tab-bar-theme-set-tab-color' writes onto, and clears, the current tab."
   (let ((saved-tabs (frame-parameter nil 'tabs))
@@ -412,20 +395,6 @@ block elements."
         (tab-bar-color-bar-inactive-symbol "n"))
     (should (equal (substring-no-properties (tab-bar-color-bar-build "#123456" t)) "F"))
     (should (equal (substring-no-properties (tab-bar-color-bar-build "#123456")) "n"))))
-
-(ert-deftest tab-bar-color-bar-test-build-face ()
-  "FACE is appended behind the bar and has its own cache slot.
-On a text terminal, the color of the bar is a face too: FACE must not
-override it."
-  (let ((tab-bar-color-bar--cache (make-hash-table :test #'equal))
-        (tab-bar-color-bar-symbol "F"))
-    (let ((bare (tab-bar-color-bar-build "#123456"))
-          (faced (tab-bar-color-bar-build "#123456" nil 'tab-bar-tab)))
-      (should (equal (tab-theme-tests--face-attr bare 0 :foreground) "#123456"))
-      (should (equal (tab-theme-tests--face-attr faced 0 :foreground) "#123456"))
-      (should-not (memq 'tab-bar-tab (get-text-property 0 'face bare)))
-      (should (memq 'tab-bar-tab (get-text-property 0 'face faced)))
-      (should (= (hash-table-count tab-bar-color-bar--cache) 2)))))
 
 (ert-deftest tab-bar-color-bar-test-tab-name-format-guard ()
   "`tab-bar-color-bar-tab-name-format' is a no-op with no color function.

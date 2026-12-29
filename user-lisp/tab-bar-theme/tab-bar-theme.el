@@ -342,11 +342,6 @@ left edge."
     (when (> n 0)
       (elt sequence (mod (1- i) n)))))
 
-(defun tab-bar-theme--tab-group-face (&optional current-p)
-  "Return the base face of a group label in CURRENT-P state.
-Used by `tab-bar-theme-tab-group-format-face'."
-  (if current-p 'tab-bar-tab-group-current 'tab-bar-tab-group-inactive))
-
 ;;;###autoload
 (defun tab-bar-theme-tab-group-format (tab i &optional current-p)
   "Return the label of TAB's group for tab index I and CURRENT-P state.
@@ -383,17 +378,16 @@ Appended, so faces already in NAME, e.g. a mark's, take precedence."
         (spec (tab-bar-theme--tab-label-spec tab current-p i 'groups)))
     (when spec
       (add-face-text-property 0 (length name) spec t name))
-    (add-face-text-property 0 (length name)
-                            (tab-bar-theme--tab-group-face current-p) t name)
+    (add-face-text-property
+     0 (length name)
+     (if current-p 'tab-bar-tab-group-current 'tab-bar-tab-group-inactive)
+     t name)
     name))
 
 (defun tab-bar-theme--color-from-tab (tab)
   "Return the face set on TAB by \\[tab-bar-theme-set-tab-color], or nil.
 Stored as a tab parameter, so it lives as long as the tab."
   (alist-get 'tab-bar-theme-color tab))
-
-(defvar tab-bar-theme--key-hash-cache (make-hash-table :test #'equal)
-  "Cache of the numbers `tab-bar-theme-color-from-key' gets from keys.")
 
 (defun tab-bar-theme-color-from-key (key)
   "Return the face for KEY, a string, or nil if KEY is nil.
@@ -402,14 +396,8 @@ keeps its color across sessions.  Two keys can get the same face."
   (when key
     (tab-bar-theme--at-slot
      tab-bar-theme-color-faces
-     (1+ (with-memoization (gethash key tab-bar-theme--key-hash-cache)
-           ;; Not `sxhash-equal': it is not stable across Emacs versions.
-           (string-to-number (substring (secure-hash 'md5 key) 0 8) 16))))))
-
-(defvar tab-bar-theme--last-color nil
-  "Last result of `tab-bar-theme--tab-color-face', as (TAB I WHAT FACE).
-A tab is often queried twice in a row, for its label and by
-`tab-bar-theme-tab-color'.")
+     ;; Not `sxhash-equal': it is not stable across Emacs versions.
+     (1+ (string-to-number (substring (secure-hash 'md5 key) 0 8) 16)))))
 
 (defun tab-bar-theme--tab-color-face (tab i what)
   "Return the face TAB is colored with, or nil.
@@ -418,30 +406,22 @@ axis being drawn.  For tabs, the precedence is: the face set by hand,
 then `tab-bar-theme-tab-color-face-function', the key function or the
 position, then the color of TAB's group.  Groups use only their name's
 color."
-  (let ((last tab-bar-theme--last-color))
-    (if (and (eq tab (nth 0 last))
-             (eql i (nth 1 last))
-             (eq what (nth 2 last)))
-        (nth 3 last)
-      (let ((face (and (tab-bar-theme--tab-colors-p what)
-                       (or (and (eq what 'tabs)
-                                (or (tab-bar-theme--color-from-tab tab)
-                                    (cond
-                                     (tab-bar-theme-tab-color-face-function
-                                      (funcall tab-bar-theme-tab-color-face-function tab))
-                                     (tab-bar-theme-tab-color-key-function
-                                      (tab-bar-theme-color-from-key
-                                       (funcall tab-bar-theme-tab-color-key-function tab)))
-                                     (t (tab-bar-theme--at-slot
-                                         tab-bar-theme-color-faces (or i 1))))))
-                           ;; Groups, and tabs nothing above names, take
-                           ;; the group's color.  By name, not I: I is the
-                           ;; index of the group's first tab and changes
-                           ;; when a tab is opened to its left.
-                           (tab-bar-theme-color-from-key
-                            (funcall tab-bar-tab-group-function tab))))))
-        (setq tab-bar-theme--last-color (list tab i what face))
-        face))))
+  (and (tab-bar-theme--tab-colors-p what)
+       (or (and (eq what 'tabs)
+                (or (tab-bar-theme--color-from-tab tab)
+                    (cond
+                     (tab-bar-theme-tab-color-face-function
+                      (funcall tab-bar-theme-tab-color-face-function tab))
+                     (tab-bar-theme-tab-color-key-function
+                      (tab-bar-theme-color-from-key
+                       (funcall tab-bar-theme-tab-color-key-function tab)))
+                     (t (tab-bar-theme--at-slot
+                         tab-bar-theme-color-faces (or i 1))))))
+           ;; Groups, and tabs nothing above names, take the group's color.
+           ;; By name, not I: I is the index of the group's first tab and
+           ;; changes when a tab is opened to its left.
+           (tab-bar-theme-color-from-key
+            (funcall tab-bar-tab-group-function tab)))))
 
 (defun tab-bar-theme--tab-face (tab)
   "Return the face of TAB: its color and extra face over the stock face.
@@ -454,19 +434,10 @@ For `tab-bar-tab-face-function' and `tab-bar-tab-group-face-function'."
                   (tab-bar-tab-group-face-default tab))))
 
 (defun tab-bar-theme--tab-color-spec (tab)
-  "Return the label spec of TAB's own color, or nil.
-Take the slot from `tab-bar-theme--last-color' when it holds TAB, to
-avoid `tab-bar--tab-index', which walks the whole tab list.  It holds
-TAB when a formatter that calls `tab-bar-theme-tab-color' runs just
-before the face formatter in `tab-bar-tab-name-format-functions'."
-  (let* ((last tab-bar-theme--last-color)
-         (current (eq (car tab) 'current-tab))
-         (i (if (and (eq tab (nth 0 last)) (eq 'tabs (nth 2 last)))
-                (nth 1 last)
-              (when-let* ((index (tab-bar--tab-index tab)))
-                (1+ index)))))
-    (when i
-      (tab-bar-theme--tab-label-spec tab current i 'tabs))))
+  "Return the label spec of TAB's own color, or nil."
+  (when-let* ((index (tab-bar--tab-index tab)))
+    (tab-bar-theme--tab-label-spec
+     tab (eq (car tab) 'current-tab) (1+ index) 'tabs)))
 
 ;;;###autoload
 (defun tab-bar-theme-set-tab-color (face)
@@ -478,11 +449,9 @@ Empty input removes the color."
                                       tab-bar-theme-color-faces nil t)))
            (unless (string-empty-p name) (intern name)))))
   ;; The tab itself, not the copy `tab-bar--current-tab' returns.
-  (setf (alist-get 'tab-bar-theme-color
-                   (cdr (assq 'current-tab (funcall tab-bar-tabs-function)))
+  (setf (alist-get 'tab-bar-theme-color (cdr (tab-bar--current-tab-find))
                    nil :remove)
         face)
-  (setq tab-bar-theme--last-color nil)
   (force-mode-line-update t))
 
 (defvar tab-bar-theme--pair-cache (make-hash-table :test #'eq)
@@ -511,8 +480,7 @@ Return nil if RAW is not a color."
 
 (defun tab-bar-theme--drop-pairs ()
   "Forget every pair derived from the theme's colors."
-  (clrhash tab-bar-theme--pair-cache)
-  (setq tab-bar-theme--last-color nil))
+  (clrhash tab-bar-theme--pair-cache))
 
 (defun tab-bar-theme--face-pair (face)
   "Return the (CURRENT-SPEC . OTHER-SPEC) for tabs colored with FACE.

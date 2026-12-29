@@ -71,18 +71,26 @@
 
 ;;; Tag lag
 
+(defun package-report--git (destination &rest args)
+  "Run git ARGS on `default-directory', with output to DESTINATION.
+Return the exit status."
+  ;; `mise-env' runs mise for each new directory a process starts in.
+  (let ((dir (expand-file-name default-directory))
+        (default-directory temporary-file-directory))
+    (apply #'call-process "git" nil destination nil "-C" dir args)))
+
 (defun package-report--git-lines (&rest args)
   "Return the stdout lines of git ARGS run in `default-directory'.
 Return nil if git exits non-zero."
   (with-temp-buffer
     ;; Discard stderr: a warning must not become the first line.
-    (when (eql 0 (apply #'call-process "git" nil (list t nil) nil args))
+    (when (eql 0 (apply #'package-report--git (list t nil) args))
       (split-string (buffer-string) "\n" t))))
 
 (defun package-report--git-ok-p (&rest args)
   "Run git ARGS in `default-directory'; return t if it exits 0."
   ;; Not `=': the value is a string if a signal kills git.
-  (eql 0 (apply #'call-process "git" nil nil nil args)))
+  (eql 0 (apply #'package-report--git nil args)))
 
 ;; Not in the checkout of a package: the user can work in it.
 (defconst package-report--repo-cache-dir
@@ -92,33 +100,15 @@ Return nil if git exits non-zero."
 (defconst package-report--repo-refresh-interval (* 6 60 60)
   "Minimum seconds between two `git fetch' runs for one package.")
 
-(defun package-report--marker-stale-p (marker)
-  "Return t if MARKER (a timestamp file) is stale or was never written."
-  (or (not (file-exists-p marker))
-      (> (- (float-time) (float-time (file-attribute-modification-time
-                                       (file-attributes marker))))
-         package-report--repo-refresh-interval)))
-
-(defun package-report--touch-marker (marker)
-  "Record MARKER's mtime as now, creating it (and its directory) if needed."
-  (make-directory (file-name-directory marker) t)
-  (write-region "" nil marker nil 'silent))
-
-(defun package-report--repo-dir (name)
-  "Return the cache directory for archive package NAME's mirror clone."
-  (expand-file-name (symbol-name name) package-report--repo-cache-dir))
-
-(defun package-report--repo-stale-p (dir)
-  "Return t if the clone in DIR is due for a fetch or a new attempt."
-  (package-report--marker-stale-p (expand-file-name ".package-report-fetched" dir)))
-
-(defun package-report--touch-fetched (dir)
-  "Record DIR's clone as just attempted, for `package-report--repo-stale-p'."
-  (package-report--touch-marker (expand-file-name ".package-report-fetched" dir)))
-
-(defun package-report--vc-fetch-marker (name)
-  "Return the fetch marker file of vc package NAME."
-  (expand-file-name (format "%s.vc-fetched" name) package-report--repo-cache-dir))
+(defun package-report--claim (marker)
+  "Return t and touch the file MARKER if it is stale or missing."
+  (let ((time (file-attribute-modification-time (file-attributes marker))))
+    (when (or (not time)
+              (> (float-time (time-since time))
+                 package-report--repo-refresh-interval))
+      (make-directory (file-name-directory marker) t)
+      (write-region "" nil marker nil 'silent)
+      t)))
 
 (defun package-report--lag-stats (base target &optional base-epoch)
   "Return how far BASE trails TARGET, as an alist.
@@ -172,11 +162,11 @@ Fetch first, at most once per `package-report--repo-refresh-interval'.
 Without tags, use `package-report--head-lag-in'."
   (when-let* ((dir (package-desc-dir desc))
               ((file-directory-p (expand-file-name ".git" dir))))
-    (let ((marker (package-report--vc-fetch-marker (package-desc-name desc))))
-      (when (package-report--marker-stale-p marker)
-        (package-report--touch-marker marker)
-        (let ((default-directory dir))
-          (package-report--git-ok-p "fetch" "--quiet" "--tags"))))
+    (when (package-report--claim
+           (expand-file-name (format "%s.vc-fetched" (package-desc-name desc))
+                             package-report--repo-cache-dir))
+      (let ((default-directory dir))
+        (package-report--git-ok-p "fetch" "--quiet" "--tags")))
     (or (package-report--tag-lag-in dir)
         (package-report--head-lag-in dir))))
 
@@ -208,32 +198,33 @@ entry of `package-report--elpa-monorepos'."
   "Clone or fetch URL in DIR; return non-nil if the repository is usable.
 If BRANCH is non-nil, clone only that branch.  Try a failed clone again
 only after `package-report--repo-refresh-interval'."
-  (cond
-   ((package-report--repo-usable-p dir)
-    (or (not (package-report--repo-stale-p dir))
-        (let ((default-directory dir))
-          (package-report--touch-fetched dir)
-          (package-report--git-ok-p "fetch" "--quiet"))))
-   ((and (file-directory-p dir) (not (package-report--repo-stale-p dir)))
-    nil)
-   (t
-    ;; `git clone' refuses a non-empty directory: write the marker after
-    ;; it, also after a failure, to delay the next attempt.
-    (when (file-directory-p dir) (delete-directory dir t))
-    (make-directory (file-name-parent-directory dir) t)
-    (prog1 (apply #'package-report--git-ok-p "clone" "--quiet"
-                  (append (if branch
-                              (list "--bare" "--single-branch" "--branch" branch)
-                            (list "--mirror"))
-                          (list "--filter=blob:none" url dir)))
-      (package-report--touch-fetched dir)))))
+  (let ((marker (expand-file-name ".package-report-fetched" dir)))
+    (cond
+     ((package-report--repo-usable-p dir)
+      (or (not (package-report--claim marker))
+          (let ((default-directory dir))
+            (package-report--git-ok-p "fetch" "--quiet"))))
+     ((and (file-directory-p dir) (not (package-report--claim marker)))
+      nil)
+     (t
+      ;; `git clone' refuses a non-empty directory: write the marker after
+      ;; it, also after a failure, to delay the next attempt.
+      (when (file-directory-p dir) (delete-directory dir t))
+      (make-directory (file-name-parent-directory dir) t)
+      (prog1 (apply #'package-report--git-ok-p "clone" "--quiet"
+                    (append (if branch
+                                (list "--bare" "--single-branch" "--branch" branch)
+                              (list "--mirror"))
+                            (list "--filter=blob:none" url dir)))
+        (package-report--claim marker))))))
 
 (defun package-report--archive-tag-lag (name url commit)
   "Return the tag lag of archive package NAME, from a cached clone of URL.
 Without tags, measure from COMMIT, the `:commit' of the package.
 Return nil if URL is empty or git fails."
   (when (and url (not (string-empty-p url)))
-    (let* ((dir (package-report--repo-dir name))
+    (let* ((dir (expand-file-name (symbol-name name)
+                                  package-report--repo-cache-dir))
            (target (package-report--clone-target name url)))
       (when (package-report--ensure-repo dir (car target) (cdr target))
         ;; Tags first: COMMIT shows only the age of the archive's build.
@@ -243,16 +234,16 @@ Return nil if URL is empty or git fails."
 ;;; Data collection
 
 (defun package-report-data ()
-  "Return the report data as (:cols ARCHIVES :packages PACKAGES).
-A package is an alist with symbol keys, for `json-serialize'.  `kind'
-is \"vc\", \"archive\" or \"local\"; `pick' is the archive that package.el
-installs from; `ver' is an alist of archives and versions.  The packages
-of `user-lisp-directory' are local and come last."
+  "Return the report data, an alist for `json-serialize'.
+`cols' are the archives and `packages' the packages.
+A package is an alist with symbol keys.  `kind' is \"vc\", \"archive\"
+or \"local\"; `pick' is the archive that package.el installs from; `ver'
+is an alist of archives and versions.  The packages of
+`user-lisp-directory' are local and come last."
   (let* ((cols (mapcar #'car package-archives))
          ;; Canonical "an upgrade is available" set — the same one
          ;; `package-upgrade-all' acts on; excludes vc and built-ins.
          (upgradeable (package--upgradeable-packages))
-         ;; Installed via package.el (archive + vc), in sorted-name order.
          (archive-pkgs
           (mapcar
            (lambda (name)
@@ -286,13 +277,11 @@ of `user-lisp-directory' are local and come last."
                  (pick . ,(if pick (package-desc-archive pick) ""))
                  (url . ,url)
                  (pin . ,pin)
-                 ;; outdated: package.el has a newer archive version available.
                  (outdated . ,(if (memq name upgradeable) t :false))
                  ;; empty ver/taglag (nil) serializes as {}
                  (ver . ,ver)
                  (taglag . ,taglag))))
            (sort (mapcar #'car package-alist) #'string<)))
-         ;; Hand-written local packages (Emacs 31+ user-lisp/), in dir order.
          (local-pkgs
           (when (file-directory-p user-lisp-directory)
             (seq-keep
@@ -318,7 +307,8 @@ of `user-lisp-directory' are local and come last."
                      (ver . ())
                      (taglag . ())))))
              (directory-files user-lisp-directory t "^[^.]")))))
-    (list :cols cols :packages (append archive-pkgs local-pkgs))))
+    `((cols . ,(vconcat cols))
+      (packages . ,(vconcat archive-pkgs local-pkgs)))))
 
 ;;; HTML
 
@@ -332,11 +322,7 @@ Unknown tokens are left as-is; inserted values are not re-scanned."
 
 (defun package-report--build ()
   "Write the report to `package-report--file'."
-  (let* ((data (package-report-data))
-         (packages (plist-get data :packages))
-         (json (json-serialize
-                (list (cons 'cols (vconcat (plist-get data :cols)))
-                      (cons 'packages (vconcat packages)))))
+  (let* ((json (json-serialize (package-report-data)))
          (tpl (expand-file-name "template.html" package-report--dir))
          (template (with-temp-buffer (insert-file-contents tpl) (buffer-string)))
          (html (package-report--fill

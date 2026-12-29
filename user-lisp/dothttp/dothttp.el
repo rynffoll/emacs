@@ -658,11 +658,19 @@ CONTENT-TYPE, ACTION, RAW-P and EXIT-CODE select it."
     (when comment-start
       (comment-region start (point)))))
 
+(defun dothttp--backend (method)
+  "Return the backend plist of METHOD, or nil for curl."
+  (alist-get method dothttp-backend-alist nil nil #'string=))
+
+(defun dothttp--jq-p (req)
+  "Return non-nil if REQ has jq directives."
+  (or (plist-get req :jq-expr) (plist-get req :jq-set)))
+
 (defun dothttp--display-response (req output elapsed exit-code)
   "Display response OUTPUT for resolved REQ in the response buffer."
   (let* ((method (plist-get req :method))
          (url (plist-get req :url))
-         (backend (alist-get method dothttp-backend-alist nil nil #'string=))
+         (backend (dothttp--backend method))
          (raw-p (plist-get backend :raw-response))
          (split (if raw-p (cons nil output) (dothttp--split-response output)))
          (headers (and (car split) (string-replace "\r" "" (car split))))
@@ -676,10 +684,7 @@ CONTENT-TYPE, ACTION, RAW-P and EXIT-CODE select it."
                    #'fundamental-mode
                  (dothttp--response-mode content-type action raw-p exit-code)))
          (buf (get-buffer-create (plist-get req :response-buffer)))
-         (jq-output (when (and (zerop exit-code)
-                               (or (plist-get req :jq-expr)
-                                   (plist-get req :jq-set)))
-                      (require 'dothttp-jq)
+         (jq-output (when (and (zerop exit-code) (dothttp--jq-p req))
                       (dothttp-jq-process req body))))
     (with-current-buffer buf
       (let ((inhibit-read-only t))
@@ -730,7 +735,7 @@ CONTENT-TYPE, ACTION, RAW-P and EXIT-CODE select it."
   "Send resolved request REQ asynchronously."
   (let* ((req (append (list :response-buffer (dothttp--response-buffer-name)) req))
          (method (plist-get req :method))
-         (backend (alist-get method dothttp-backend-alist nil nil #'string=))
+         (backend (dothttp--backend method))
          (executable (if backend
                          (symbol-value (plist-get backend :executable))
                        dothttp-curl-executable))
@@ -743,7 +748,7 @@ CONTENT-TYPE, ACTION, RAW-P and EXIT-CODE select it."
          (start-time (current-time)))
     (unless (executable-find executable)
       (user-error "Executable not found: %s" executable))
-    (when (or (plist-get req :jq-expr) (plist-get req :jq-set))
+    (when (dothttp--jq-p req)
       (require 'dothttp-jq)
       (unless (executable-find dothttp-jq-executable)
         (user-error "Executable not found: %s" dothttp-jq-executable)))

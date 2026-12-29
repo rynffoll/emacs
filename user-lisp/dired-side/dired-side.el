@@ -90,13 +90,10 @@ When nil, `dired-side-follow-file' only shows the sidebar."
 
 (defun dired-side--show (buffer)
   "Display sidebar BUFFER in a side window."
-  (let ((window (display-buffer-in-side-window buffer
-                                               `(,@dired-side-display-alist
-                                                 (dedicated . t)
-                                                 (window-parameters
-                                                  . ((no-other-window . t)))))))
-    (set-window-parameter window 'dired-side t)
-    window))
+  (display-buffer-in-side-window
+   buffer `(,@dired-side-display-alist
+            (dedicated . t)
+            (window-parameters . ((no-other-window . t))))))
 
 (defun dired-side--open ()
   "Show the sidebar for the current root and return its window."
@@ -105,7 +102,7 @@ When nil, `dired-side-follow-file' only shows the sidebar."
 
 (defun dired-side--display-buffer-condition (buf _action)
   "Return non-nil if BUF visits a file and the sidebar is selected."
-  (and (window-parameter (selected-window) 'dired-side)
+  (and (buffer-local-value 'dired-side-mode (window-buffer))
        (buffer-file-name (get-buffer buf))))
 
 (add-to-list 'display-buffer-alist

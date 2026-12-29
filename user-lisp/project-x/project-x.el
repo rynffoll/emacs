@@ -62,12 +62,6 @@ layout.  Can be set per-project via .dir-locals.el."
                 v))))
 
 
-(defun project-x--run-layout (layout)
-  "Run LAYOUT, a function or a list of functions."
-  (cond
-   ((functionp layout) (funcall layout))
-   ((listp layout) (mapc #'funcall layout))))
-
 ;;;###autoload
 (defun project-x-open-layout (&optional name)
   "Open a project layout from `project-x-layouts'.
@@ -79,7 +73,7 @@ for NAME.  With a prefix argument, always prompt."
                             nil t))))
   (let* ((name (or name (caar project-x-layouts)))
          (layout (cdr (assoc name project-x-layouts))))
-    (project-x--run-layout layout)))
+    (mapc #'funcall (if (functionp layout) (list layout) layout))))
 
 (provide 'project-x)
 ;;; project-x.el ends here

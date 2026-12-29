@@ -220,7 +220,7 @@ Sessions without a tab come last.  A row is a plist with :buffer,
   (sort (let ((tabs (funcall tab-bar-tabs-function
                              ;; A child frame has no tabs of its own.
                              (or (frame-parent) (selected-frame))))
-              (entries (tab-bar-status--entries))
+              (entries (tab-bar-status-entries))
               ;; PERF: Transcripts are local: skip the file name handlers.
               (file-name-handler-alist nil))
           (mapcar (lambda (buffer)
@@ -252,7 +252,7 @@ Sessions without a tab come last.  A row is a plist with :buffer,
 
 (defun tab-bar-tree-agents--status (buffer entries)
   "Return (STATUS . MESSAGE) of the session in BUFFER, from ENTRIES.
-ENTRIES is the `tab-bar-status--entries'.  STATUS is `idle' if the
+ENTRIES is the value of `tab-bar-status-entries'.  STATUS is `idle' if the
 session reports none."
   (if-let* ((report (cdr (assq buffer entries))))
       (cons (plist-get report :status)
@@ -268,7 +268,7 @@ session reports none."
 (defun tab-bar-tree-agents--indicator (status)
   "Return the indicator of STATUS, blinking if STATUS blinks."
   (cond ((assq status tab-bar-status-alist)
-         (tab-bar-status--blinking-indicator status t))
+         (tab-bar-status-blinking-indicator status t))
         ((eq status 'model) (propertize "◆" 'face 'font-lock-keyword-face))
         (t (propertize "·" 'face 'shadow))))
 
@@ -541,7 +541,7 @@ of sessions of the tab.  The count of the other sessions follows the
 message."
   (let* ((positions (tab-bar-tree-agents--layout))
          (more (and count
-                    (concat " ⁺" (tab-bar-status--superscript (1- count)))))
+                    (concat " ⁺" (tab-bar-status-superscript (1- count)))))
          (text (concat (truncate-string-to-width
                         (concat name (and name ": ") (tab-bar-tree-agents--message row))
                         (- (plist-get positions :columns) (string-width (or more "")))
@@ -634,12 +634,12 @@ session.  The messages of its other buffers follow.  For
          (sessions (mapcar (lambda (row) (plist-get row :buffer)) rows))
          ;; PERF: Filter the entries first: the tab predicate is slow.
          (messages (mapcar (lambda (entry) (plist-get (cdr entry) :message))
-                           (tab-bar-status--tab-entries
+                           (tab-bar-status-tab-entries
                             tab (seq-filter
                                  (lambda (entry)
                                    (and (not (memq (car entry) sessions))
                                         (plist-get (cdr entry) :message)))
-                                 (tab-bar-status--entries))))))
+                                 (tab-bar-status-entries))))))
     (if (cdr rows)
         (nconc (mapcar #'tab-bar-tree-agents--session-node rows) messages)
       (list :children (nconc (and rows (tab-bar-tree-agents--event-nodes (car rows)))
@@ -663,13 +663,9 @@ For `tab-bar-tree-title'."
 (defun tab-bar-tree-agents--header-summary ()
   "Return the indicators of the session statuses, with their counts.
 As `tab-bar-status-summary', but counting sessions, not tabs."
-  (concat (mapconcat (lambda (status)
-                       (tab-bar-status--blinking-indicator
-                        status t (alist-get status tab-bar-tree-agents--counts)))
-                     (seq-filter (lambda (status)
-                                   (assq status tab-bar-tree-agents--counts))
-                                 (mapcar #'car tab-bar-status-alist))
-                     " ")
+  (concat (tab-bar-status-format-counts
+           tab-bar-tree-agents--counts
+           (mapcar #'car tab-bar-tree-agents--counts))
           " "))
 
 (defun tab-bar-tree-agents--header-format ()
@@ -746,7 +742,7 @@ For use as a hook function.  Arguments are ignored."
     (when-let* ((i (tab-bar-tree-agents--tab-number
                     session (funcall tab-bar-tabs-function))))
       (tab-bar-select-tab i))
-    (tab-bar-status--show-buffer session)))
+    (tab-bar-status-show-buffer session)))
 
 ;;;###autoload
 (defun tab-bar-tree-agents ()

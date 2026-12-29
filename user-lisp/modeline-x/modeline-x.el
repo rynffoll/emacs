@@ -23,8 +23,9 @@
 
 ;;; Commentary:
 
-;; Custom mode-line segments: evil state, buffer identification, VC branch,
-;; position, and misc info.
+;; Custom mode-line segments: evil state, window number, buffer
+;; identification, major mode icon, VC branch, position, Flymake counters,
+;; debugger flags and misc info.
 
 ;;; Code:
 

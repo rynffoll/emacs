@@ -131,7 +131,6 @@ The captured text is the region `org-capture' stashed as :initial."
 (defun review--relativize-link (link)
   "Make the file name in LINK relative to the directory of review.org."
   (let ((base (file-name-directory (review-file))))
-    ;; Replace only group 1, the file name.
     (replace-regexp-in-string
      (rx "[[file:" (group (+? nonl)) (or "::" "]"))
      (lambda (m) (file-relative-name (expand-file-name (match-string 1 m)) base))
@@ -346,7 +345,6 @@ For `after-save-hook' and `after-revert-hook'."
         (user-error "Entry not found in review.org"))
       (org-back-to-heading t)
       (org-fold-show-subtree)
-      ;; jump to the start of the note (first body paragraph), past the src block
       (let ((note (save-restriction
                     (org-narrow-to-subtree)
                     (org-element-map (org-element-parse-buffer) 'paragraph

@@ -53,7 +53,7 @@
     ;; Not in a project: stay in this tab.
     (ignore-error user-error
       (tab-bar-project-select (buffer-local-value 'default-directory buffer)))
-    (tab-bar-status--show-buffer buffer)
+    (tab-bar-status-show-buffer buffer)
     (select-frame-set-input-focus (selected-frame))))
 
 (defvar-local ghostel-x--notification-id nil

@@ -169,7 +169,7 @@ string is used as is; nil, or colors that do not resolve, give TARGET."
   (tab-bar-color-bar--mix tab-bar-color-bar-inactive-blend face))
 
 (defvar tab-bar-color-bar--cache (make-hash-table :test #'equal)
-  "Bar strings by (COLOR WIDTH HEIGHT CURRENT-P FACE WINDOW-SYSTEM SYMBOL).
+  "Bar strings by (COLOR WIDTH HEIGHT CURRENT-P WINDOW-SYSTEM SYMBOL).
 COLOR is a literal color, so theme changes need no flush; WIDTH and
 HEIGHT are resolved pixels, which differ between frames.  SYMBOL is the
 terminal bar string.")
@@ -228,20 +228,18 @@ images."
     ""))
 
 ;;;###autoload
-(defun tab-bar-color-bar-build (color &optional current-p face)
+(defun tab-bar-color-bar-build (color &optional current-p)
   "Return a bar string in COLOR, or \"\" if the width is zero.
 CURRENT-P draws the current tab's bar.  An undefined COLOR gives a
-blank of the same width.  FACE is appended behind the bar.
+blank of the same width.
 The returned string may be shared; copy it before adding properties."
   ;; Every bar reserves the same width, so selecting a tab or a tab
-  ;; losing its color does not shift the row.  FACE fills the unpainted
-  ;; part; a later formatter that faces the whole label, like
-  ;; `tab-bar-tab-name-format-face', makes it unnecessary.
+  ;; losing its color does not shift the row.
   (if (not (tab-bar-color-bar--drawn-p))
       ""
     (let* ((width (tab-bar-color-bar--width))
            (height (tab-bar-color-bar--height))
-           (key (list color width height current-p face (window-system)
+           (key (list color width height current-p (window-system)
                       (if current-p
                           tab-bar-color-bar-symbol
                         tab-bar-color-bar-inactive-symbol))))
@@ -250,10 +248,6 @@ The returned string may be shared; copy it before adding properties."
           (let* ((defined (color-defined-p color))
                  (bar (tab-bar-color-bar--build-1 (and defined color)
                                                   width height current-p)))
-            ;; Append, do not set: on a terminal the bar's color lives in
-            ;; its `face' property, which a set face would override.
-            (when face
-              (add-face-text-property 0 (length bar) face t bar))
             ;; Not cached if undefined: COLOR may be defined later, e.g.
             ;; by a theme.
             (if defined (puthash key bar tab-bar-color-bar--cache) bar))))))

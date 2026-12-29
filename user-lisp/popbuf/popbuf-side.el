@@ -99,8 +99,7 @@ See `popbuf-side-mode-line-format'."
 (defun popbuf-side--window ()
   "Return the panel's window, or nil.
 Its `popbuf-side' window parameter is the key of its tabs."
-  (seq-find (lambda (window) (window-parameter window 'popbuf-side))
-            (window-list (popbuf-side--frame) 'nomini)))
+  (window-with-parameter 'popbuf-side nil (popbuf-side--frame)))
 
 (defun popbuf-side--key-buffers (key)
   "Return the live buffers the panel has shown under KEY, in that order.
@@ -125,14 +124,17 @@ On `kill-buffer-hook'."
     (setq popbuf-side--key nil)
     (tab-line-force-update t)))
 
+(defun popbuf-side--add-tab (buffer key)
+  "Make BUFFER a tab of the panel under KEY."
+  (with-current-buffer buffer
+    (setq popbuf-side--key key))
+  (add-to-list 'popbuf-side--buffers buffer t #'eq))
+
 (defun popbuf-side--show (buffer &optional parameters)
   "Show BUFFER in the panel, under the current buffer's key.
 Return the panel's window.  PARAMETERS override `popbuf-side-display-alist'."
   (let ((key (popbuf--key)))
-    (with-current-buffer buffer
-      (setq popbuf-side--key key))
-    (setq popbuf-side--buffers
-          (seq-union popbuf-side--buffers (list buffer) #'eq))
+    (popbuf-side--add-tab buffer key)
     (popbuf--install)
     (add-hook 'kill-buffer-hook #'popbuf-side--kill-buffer-update)
     (let ((alist (append parameters popbuf-side-display-alist)))
@@ -211,10 +213,8 @@ panel shows it, show a neighbor tab, or hide the panel without one."
               (popbuf-side-hide)))
           (tab-line-force-update t)
           (message "popbuf-side: unpinned buffer `%s'" (buffer-name buffer)))
-      (setq popbuf-side--pinned t
-            popbuf-side--key (popbuf--key))
-      (setq popbuf-side--buffers
-            (seq-union popbuf-side--buffers (list buffer) #'eq))
+      (setq popbuf-side--pinned t)
+      (popbuf-side--add-tab buffer (popbuf--key))
       (tab-line-force-update t)
       (message "popbuf-side: pinned buffer `%s'" (buffer-name buffer)))))
 

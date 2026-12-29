@@ -110,10 +110,8 @@ A `menu-item' filter: elsewhere the key keeps its usual binding."
 
 (defun popbuf--switch-to-tab (window buffer)
   "Show BUFFER, a tab, in WINDOW, keeping WINDOW's dedication."
-  (let ((dedicated (window-dedicated-p window)))
-    (set-window-dedicated-p window nil)
-    (set-window-buffer window buffer)
-    (set-window-dedicated-p window dedicated)))
+  (with-window-non-dedicated window
+    (set-window-buffer window buffer)))
 
 (defun popbuf--neighbor-tab (buffer tabs)
   "Return the tab after BUFFER in TABS, else the one before it, or nil."
