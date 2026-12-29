@@ -54,7 +54,8 @@ Example: ((\"Work\" . modus-vivendi) (\"Play\" . catppuccin-latte))."
 
 (defun per-tab-group-theme--current-group ()
   "Return current tab group string or nil if no group."
-  (alist-get 'group (tab-bar--current-tab-find)))
+  (funcall tab-bar-tab-group-function
+           (assq 'current-tab (funcall tab-bar-tabs-function))))
 
 (defun per-tab-group-theme--get-default-theme ()
   "Get default theme."
