@@ -85,8 +85,8 @@ called inside `save-window-excursion'."
     (window-parameters (tab-line-format . popbuf-tab-line-format)))
   "Frame parameters of the child frame, applied on every showing.
 Floats in `width' and `height' are fractions of the parent frame.  The
-frame is centered.  `parent-frame', `minibuffer', `visibility',
-`auto-hide-function' and `share-child-frame' are reserved.
+frame is centered.  `parent-frame', `visibility', `auto-hide-function'
+and `share-child-frame' are reserved.
 `window-parameters' entries are parameters of the frame's window, as in
 `display-buffer'; the entries merge, and an earlier one wins."
   :type '(alist :key-type symbol :value-type sexp))
@@ -197,8 +197,7 @@ Return focus to its parent frame unless KEEP-FOCUS is non-nil."
 
 (defun popbuf-frame--hide-on-leave (_frame)
   "Hide the visible child frame once a window outside it is selected.
-On `window-selection-change-functions'.  The minibuffer window, which is
-the parent frame's, does not count."
+On `window-selection-change-functions'."
   (when-let* ((child-frame (popbuf-frame--live-child-frame)))
     (unless (or (not (frame-visible-p child-frame))
                 (eq (selected-frame) child-frame)
@@ -250,7 +249,7 @@ window WINDOW-PARAMETERS."
             (child-frame-parameters
              ;; First match wins: reserved parameters go first.
              (share-child-frame . popbuf-frame)
-             (minibuffer . ,(minibuffer-window parent-frame))
+             ;; (minibuffer . ,(minibuffer-window parent-frame))
              (visibility . nil)
              ;; Else `frame-auto-hide-function' (`iconify-frame'), a
              ;; no-op on a child frame.
