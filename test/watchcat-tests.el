@@ -9,6 +9,7 @@
 (require 'ert)
 (require 'ert-x)
 (require 'cl-lib)
+(require 'desktop)
 (require 'watchcat)
 (require 'watchcat-gallery)
 
@@ -305,7 +306,7 @@ The cat starts in its directory, also inside a project."
         (should (= started 1))
         (should (= (length (funcall tab-bar-tabs-function)) 2))
         (should (= (length (window-list)) 2))
-        (let ((yard (watchcat--render)))
+        (let ((yard (watchcat-render)))
           (should (get-buffer-window yard))
           (should (memq yard tab-bar-tree-agents--buffers))
           (should (memq #'tab-bar-tree-agents--status-changed
@@ -314,6 +315,39 @@ The cat starts in its directory, also inside a project."
           (should-not (memq yard tab-bar-tree-agents--buffers)))
         (should-not (memq #'tab-bar-tree-agents--status-changed
                           tab-bar-status-change-hook))))))
+
+(defvar desktop-first-buffer)
+(defvar desktop-buffer-ok-count)
+(defvar desktop-buffer-fail-count)
+
+(ert-deftest watchcat-test-desktop ()
+  "desktop.el restores the yard and an agent tree in a window, not a popup."
+  (cl-flet ((saved-p (buffer)
+              (desktop-save-buffer-p nil (buffer-name buffer)
+                                     'tab-bar-tree-buffer-mode))
+            (restore (buffer)
+              (let* ((desktop-io-file-version desktop-native-file-version)
+                     (args (cdr (desktop-buffer-info buffer)))
+                     (desktop-first-buffer nil)
+                     (desktop-buffer-ok-count 0)
+                     (desktop-buffer-fail-count 0)
+                     (desktop-file-modtime (current-time)))
+                (kill-buffer buffer)
+                (should (apply #'desktop-create-buffer
+                               desktop-native-file-version args)))))
+    (let ((tree (tab-bar-tree-agents-render)))
+      (should-not (saved-p tree))
+      (save-window-excursion (tab-bar-tree-agents))
+      (should (saved-p tree))
+      (kill-buffer (restore tree)))
+    (let ((yard (restore (watchcat-render))))
+      (should (saved-p yard))
+      (with-current-buffer yard
+        (should watchcat-mode)
+        (should (length= (overlays-in (point-min) (point-min)) 1))
+        (should (eq tab-bar-tree-render-function #'watchcat-render))
+        (should (equal default-directory (watchcat--directory))))
+      (kill-buffer yard))))
 
 (ert-deftest watchcat-test-spec ()
   "The cat has its sprite, and the colors of an actor are hex."

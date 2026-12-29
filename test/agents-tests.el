@@ -14,6 +14,8 @@
 (require 'agents-claude)
 (require 'agents-codex)
 (require 'agents-consult)
+(require 'desktop)
+(require 'agents-ghostel)
 
 (defvar agents-tests--log nil
   "Calls to the fake terminal, latest first.")
@@ -356,6 +358,44 @@
       (should (equal (args 'resume :latest t) '("resume" "--last")))
       (should (equal (args 'resume)           '("resume")))
       (should (equal (args 'fork :latest t)   '("fork" "--last"))))))
+
+(defun agents-tests--restore (data)
+  "Restore a session from desktop DATA, as read from a file."
+  (cl-letf (((symbol-function 'ghostel-exec)
+             (lambda (_buffer program args)
+               (push (list 'start default-directory (cons program args))
+                     agents-tests--log))))
+    (agents-ghostel-restore-desktop-buffer
+     nil "name" (read (prin1-to-string data)))))
+
+(ert-deftest agents-test-desktop ()
+  "The only session resumes the latest conversation; else the user chooses."
+  (should (eq (alist-get 'agents-ghostel-mode desktop-buffer-mode-handlers)
+              #'agents-ghostel-restore-desktop-buffer))
+  (agents-tests--with-project
+    (agents-new "a")
+    (let ((a (agents-ghostel-desktop-save-buffer nil))
+          (shown (window-buffer)))
+      ;; A session with the saved buffer name still runs.
+      (rename-buffer "name")
+      (should (eq (agents-tests--restore a) (current-buffer)))
+      (rename-buffer "other")
+      (setq agents-tests--log nil)
+      (with-current-buffer (agents-tests--restore a)
+        (should (equal agents-tests--log
+                       `((start ,root (,(executable-find "true")
+                                       "--continue")))))
+        (should (eq (window-buffer) shown))
+        (should (eq major-mode 'agents-ghostel-mode))
+        (should (eq (current-local-map) ghostel-semi-char-mode-map))
+        (should (eq desktop-save-buffer #'agents-ghostel-desktop-save-buffer))
+        (should (equal (agents-session-name (agents-current-session)) "a")))
+      ;; Now there are two.
+      (setq agents-tests--log nil)
+      (agents-tests--restore (agents-ghostel-desktop-save-buffer nil))
+      (should (equal (cdr (caddar agents-tests--log)) '("--resume"))))
+    (should-error (agents-tests--restore
+                   '(:backend claude :directory "/no-such/" :name nil :latest t)))))
 
 (ert-deftest agents-test-mention ()
   "References of the agents and the default ones."

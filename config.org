@@ -203,6 +203,7 @@
   - [[#magit-blame][magit-blame]]
   - [[#magit-worktree][magit-worktree]]
   - [[#magit-clone][magit-clone]]
+  - [[#magit-x][magit-x]]
   - [[#git-modes][git-modes]]
   - [[#diff-hl][diff-hl]]
   - [[#git-link][git-link]]
@@ -1651,6 +1652,8 @@ The statuses come from the backends of =tab-bar-status=, see
   (setq desktop-path `(,user-emacs-directory))
   (setq desktop-load-locked-desktop 'check-pid)
   :config
+  ;; Else the first save asks for the directory.
+  (setq desktop-dirname user-emacs-directory)
   (dolist (mode '(git-commit-mode))
     (add-to-list 'desktop-modes-not-to-save mode)))
 #+end_src
@@ -2858,6 +2861,14 @@ Advises `magit-diff-visit-directory'."
   (put 'magit-todos-exclude-globs 'safe-local-variable #'listp)
   :hook
   (magit-mode-hook . magit-todos-mode))
+#+end_src
+
+** magit-x
+#+begin_src emacs-lisp
+(use-package magit-x
+  :ensure nil
+  :hook
+  (magit-status-mode-hook . magit-x-desktop-setup))
 #+end_src
 
 ** git-modes

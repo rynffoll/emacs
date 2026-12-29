@@ -7,6 +7,7 @@
 ;;; Code:
 
 (require 'ert)
+(require 'desktop)
 (require 'tab-bar-tree)
 
 (defun tab-bar-tree-tests--goto-line (line)
@@ -377,5 +378,17 @@ They are a folded node with a child, a node with an action and a string."
     (should (eq (lookup-key (get-text-property 0 'keymap button)
                             [header-line down-mouse-1])
                 #'tab-bar-tree-mode))))
+
+(ert-deftest tab-bar-tree-test-desktop-mode ()
+  "The mode follows the value of its variable read from a desktop file."
+  (should (memq 'tab-bar-tree-mode desktop-globals-to-save))
+  (should (memq #'tab-bar-tree-desktop-after-read desktop-after-read-hook))
+  (tab-bar-tree-tests--with-tabs ("A")
+    (setq tab-bar-tree-mode nil)
+    (tab-bar-tree-desktop-after-read)
+    (should-not (tab-bar-tree-tests--tree-window))
+    (setq tab-bar-tree-mode t)
+    (tab-bar-tree-desktop-after-read)
+    (should (tab-bar-tree-tests--tree-window))))
 
 ;;; tab-bar-tree-tests.el ends here

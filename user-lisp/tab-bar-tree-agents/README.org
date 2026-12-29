@@ -47,4 +47,5 @@ the most urgent status.  For icons of =nerd-icons=, set it to
 =tab-bar-tree-agents-nerd-icons=.
 
 =tab-bar-tree-agents= shows the buffer; =tab-bar-tree-agents-render=
-returns it, for display elsewhere, e.g. in a child frame.
+returns it, for display elsewhere, e.g. in a child frame.  =desktop.el=
+restores the buffer that =tab-bar-tree-agents= shows, but not a popup.

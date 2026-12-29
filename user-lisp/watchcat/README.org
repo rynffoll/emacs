@@ -10,6 +10,8 @@ windows:
 
 [[file:images/watchcat.gif]]
 
+=desktop.el= restores the yard and the cat.
+
 * Yard
 
 The yard shows each session as a think tank in the color of its tab.  The

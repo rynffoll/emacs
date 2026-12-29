@@ -135,6 +135,15 @@ Add the agent to the menu:
 (add-to-list 'agents-backends 'foo t)
 #+end_src
 
+* Desktop
+
+=desktop.el= restores sessions in Ghostel terminals, each in its buffer and
+windows.
+
+A session resumes the latest conversation in its directory.  If several
+sessions of an agent were there, choose the conversation of each one in the
+CLI.  An interrupted task does not continue by itself.
+
 * API
 
 - =agents-sessions= — the sessions, recently used first, optionally only

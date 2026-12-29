@@ -342,11 +342,15 @@ Without the focus, skip the frame.  Without a window, stop the timer;
   :lighter nil
   :interactive nil
   (when watchcat-mode
-    (setq-local tab-bar-tree-render-function #'watchcat--render)
+    (setq-local tab-bar-tree-render-function #'watchcat-render
+                desktop-save-buffer #'tab-bar-tree-desktop-save-buffer)
+    (setq default-directory (watchcat--directory))
     ;; The tree has no mode line; here a window is below it.
     (kill-local-variable 'mode-line-format)
     (hl-line-mode 1)
-    (setq watchcat--overlay (make-overlay (point-min) (point-min)))
+    ;; desktop.el sets the mode again.
+    (unless watchcat--overlay
+      (setq watchcat--overlay (make-overlay (point-min) (point-min))))
     (add-hook 'window-buffer-change-functions #'watchcat--start nil t)))
 
 (defun watchcat--render-yard ()
@@ -359,7 +363,8 @@ Without the focus, skip the frame.  Without a window, stop the timer;
     (dolist (scene watchcat--scenes)
       (watchcat-scene-draw scene watchcat--selected))))
 
-(defun watchcat--render ()
+;;;###autoload
+(defun watchcat-render ()
   "Render the yard and the tree of the selected frame.
 Return their buffer."
   (with-current-buffer (tab-bar-tree-agents-render watchcat--buffer-name)
@@ -391,8 +396,7 @@ Return their buffer."
   (let ((directory (watchcat--directory))
         (session (watchcat--session)))
     (tab-bar-project-select directory)
-    (pop-to-buffer (watchcat--render) '(display-buffer-full-frame) t)
-    (setq default-directory directory)
+    (pop-to-buffer (watchcat-render) '(display-buffer-full-frame) t)
     ;; Before the cat starts, so that its terminal has the final size.
     (select-window (split-window-below (round (* 0.6 (window-total-height)))))
     (if session

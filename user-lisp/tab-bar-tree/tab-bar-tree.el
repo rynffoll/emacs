@@ -151,8 +151,6 @@ Other tab changes are caught by tab-bar hooks and advice on
     ;; Label colors depend on the theme.
     (enable-theme-functions tab-bar-tree--theme-changed)
     (disable-theme-functions tab-bar-tree--theme-changed)
-    ;; Window parameters are not restored from a desktop file.
-    (desktop-after-read-hook tab-bar-tree--show)
     (after-make-frame-functions tab-bar-tree--after-make-frame))
   "List of (HOOK FUNCTION) entries added by the mode.
 They go after the hook's other functions, e.g.
@@ -809,6 +807,8 @@ bar, also gets its background.  Label backgrounds follow
           (push (face-remap-add-relative face :background labels)
                 tab-bar-tree--remap-cookies))))))
 
+;; desktop.el loads this file for the mode.
+;;;###autoload
 (define-derived-mode tab-bar-tree-buffer-mode special-mode "TabTree"
   "Major mode for the tab tree buffer."
   :interactive nil
@@ -1125,6 +1125,39 @@ The tab bar is hidden while the mode is on."
     (mapc #'kill-buffer (tab-bar-tree-buffers))
     (when tab-bar-tree--tab-bar-show
       (setopt tab-bar-show (pop tab-bar-tree--tab-bar-show)))))
+
+
+;;; Desktop
+
+(eval-when-compile (require 'desktop))
+
+;;;###autoload
+(defun tab-bar-tree-desktop-after-read ()
+  "Apply the value of `tab-bar-tree-mode' from a desktop file.
+desktop.el only sets the variable.  For `desktop-after-read-hook'."
+  (tab-bar-tree-mode (if tab-bar-tree-mode 1 -1)))
+
+;;;###autoload
+(with-eval-after-load 'desktop
+  (add-to-list 'desktop-globals-to-save 'tab-bar-tree-mode)
+  (add-hook 'desktop-after-read-hook #'tab-bar-tree-desktop-after-read))
+
+(defun tab-bar-tree-desktop-save-buffer (_dirname)
+  "Return the desktop data of the current tree buffer, its render function.
+Set `desktop-save-buffer' to this function in a tree that a tab shows, but
+not in a popup or in the tree of `tab-bar-tree-mode'."
+  tab-bar-tree-render-function)
+
+(defun tab-bar-tree-restore-desktop-buffer (_file-name name function)
+  "Render a tree with FUNCTION and return its buffer.
+Return nil if its name is not NAME: that tree was of another frame."
+  (let ((buffer (funcall function)))
+    (with-current-buffer buffer
+      (setq-local desktop-save-buffer #'tab-bar-tree-desktop-save-buffer))
+    (and (equal (buffer-name buffer) name) buffer)))
+
+(add-to-list 'desktop-buffer-mode-handlers
+             '(tab-bar-tree-buffer-mode . tab-bar-tree-restore-desktop-buffer))
 
 (provide 'tab-bar-tree)
 ;;; tab-bar-tree.el ends here

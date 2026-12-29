@@ -986,6 +986,8 @@ Related issues:
   (setq desktop-path `(,user-emacs-directory))
   (setq desktop-load-locked-desktop 'check-pid)
   :config
+  ;; Else the first save asks for the directory.
+  (setq desktop-dirname user-emacs-directory)
   (dolist (mode '(git-commit-mode))
     (add-to-list 'desktop-modes-not-to-save mode)))
 
@@ -1798,6 +1800,11 @@ Advises `magit-diff-visit-directory'."
       (tab-bar-project-switch-project default-directory)))
   :hook
   (magit-post-clone-hook . +magit-clone-switch-project))
+
+(use-package magit-x
+  :ensure nil
+  :hook
+  (magit-status-mode-hook . magit-x-desktop-setup))
 
 (use-package git-modes)
 

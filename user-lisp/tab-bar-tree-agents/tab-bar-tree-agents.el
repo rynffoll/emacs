@@ -405,7 +405,9 @@ Stop all other watches."
         ;; The global hooks update all agent trees.  The last tree removes them.
         (tab-bar-tree-agents--global-hooks #'add-hook)
         ;; The tree renders with it on fold, show and resize.
-        (setq-local tab-bar-tree-render-function #'tab-bar-tree-agents-render)
+        ;; desktop.el sets the mode again: keep e.g. that of `watchcat'.
+        (unless (local-variable-p 'tab-bar-tree-render-function)
+          (setq-local tab-bar-tree-render-function #'tab-bar-tree-agents-render))
         (add-hook 'kill-buffer-hook #'tab-bar-tree-agents--forget-buffer nil t))
     (tab-bar-tree-agents--forget-buffer)
     (kill-local-variable 'tab-bar-tree-render-function)
@@ -734,7 +736,9 @@ For use as a hook function.  Arguments are ignored."
 (defun tab-bar-tree-agents ()
   "Show the agent sessions under their tabs."
   (interactive)
-  (pop-to-buffer (tab-bar-tree-agents-render)))
+  (pop-to-buffer (tab-bar-tree-agents-render))
+  ;; Not in the render: popups are not saved.
+  (setq-local desktop-save-buffer #'tab-bar-tree-desktop-save-buffer))
 
 (provide 'tab-bar-tree-agents)
 ;;; tab-bar-tree-agents.el ends here

@@ -26,6 +26,13 @@ tree do not select it.  The tree buffer is in =tab-bar-tree-buffer-mode=.
 =tab-bar-tree-render= returns the tree buffer, for display elsewhere,
 e.g. in a child frame.
 
+* Desktop
+
+=desktop.el= saves and restores the state of =tab-bar-tree-mode=.  It also
+restores a tree buffer of a package, e.g. =tab-bar-tree-agents=, if its
+=desktop-save-buffer= is =tab-bar-tree-desktop-save-buffer=.  Do not set it
+for a popup.
+
 * Nodes
 
 =tab-bar-tree-tab-nodes-function= returns the nodes under a tab, or
