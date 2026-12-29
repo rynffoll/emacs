@@ -13,7 +13,7 @@ hand, e.g. the flag =⚑=.
 
 | Term      | Meaning                                       |
 |-----------+-----------------------------------------------|
-| status    | =blocked=, =error=, =done=, =working=, =flag= |
+| status    | =blocked=, =error=, =working=, =done=, =flag= |
 | indicator | a status's symbol with a face, =●= or =⚑=     |
 | message   | text from the backend, =permission: Bash?=    |
 | mark      | a status set on a tab by hand                 |
@@ -54,15 +54,16 @@ The ghostel backend is =tab-bar-ghostel=.
 
 * Statuses
 
-=tab-bar-status-alist=, =(STATUS INDICATOR FACE)=; statuses, and the tabs
-and messages that have them, are listed in its order:
+=tab-bar-status-alist=, =(STATUS INDICATOR FACE)=, has the most urgent
+status first.  Statuses, and the tabs and messages that have them, are
+listed in its order:
 
 | Status    | Indicator | Face      | Color |
 |-----------+-----------+-----------+-------|
-| =working= | ●         | =shadow=  | ⚪    |
 | =blocked= | ●         | =warning= | 🟡    |
-| =done=    | ●         | =success= | 🟢    |
 | =error=   | ●         | =error=   | 🔴    |
+| =working= | ●         | =shadow=  | ⚪    |
+| =done=    | ●         | =success= | 🟢    |
 | =flag=    | ⚑         | =error=   | 🚩    |
 
 /Color/ shows the face as an emoji, for viewers without faces such as
@@ -118,7 +119,7 @@ they return early for buffers they do not handle.
 | badge    | summary of all tabs, per =tab-bar-status-system-taskbar-badge-alist= |
 | progress | mean progress of all buffers                                         |
 
-The badge has no faces, so it shows an emoji per status, ⚪ 🟡 🟢 🔴 🚩
+The badge has no faces, so it shows an emoji per status, 🟡 🔴 ⚪ 🟢 🚩
 by default, or the indicator if the status has none.  A second emoji is
 for blinking, ⚫ for =working=.
 

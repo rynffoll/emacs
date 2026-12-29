@@ -4,7 +4,7 @@
 
 ;; Author: Ruslan Kamashev
 ;; Version: 0.1
-;; Package-Requires: ((emacs "30.1"))
+;; Package-Requires: ((emacs "32.1"))
 ;; Keywords: convenience, files
 ;; URL: https://github.com/rynffoll/emacs
 
@@ -48,7 +48,7 @@ Called with no arguments."
 
 (defcustom dired-side-follow-file-function nil
   "Function to reveal a file in the sidebar.
-Called with the file path in the sidebar buffer context.
+Called with the file name, while the sidebar window is selected.
 When nil, `dired-side-follow-file' only shows the sidebar."
   :type '(choice (const :tag "None" nil) function))
 
@@ -59,7 +59,7 @@ When nil, `dired-side-follow-file' only shows the sidebar."
 
 (define-minor-mode dired-side-mode
   "Minor mode for Dired sidebar buffers."
-  :lighter ""
+  :interactive nil
   :keymap dired-side-mode-map
   (setq-local window-size-fixed (and dired-side-mode 'width)))
 
@@ -112,22 +112,20 @@ When nil, `dired-side-follow-file' only shows the sidebar."
 
 
 
-;;;###autoload
-(defun dired-side-buffer ()
+(defun dired-side--buffer ()
   "Return the sidebar buffer for the current project, or nil."
   (get-buffer (dired-side--buffer-name (funcall dired-side-root-function))))
 
-;;;###autoload
-(defun dired-side-get-window ()
+(defun dired-side--window ()
   "Return the sidebar window, or nil if not visible."
-  (when-let* ((buf (dired-side-buffer)))
+  (when-let* ((buf (dired-side--buffer)))
     (get-buffer-window buf)))
 
 ;;;###autoload
 (defun dired-side-toggle ()
   "Toggle the Dired sidebar."
   (interactive)
-  (if-let* ((win (dired-side-get-window)))
+  (if-let* ((win (dired-side--window)))
       (delete-window win)
     (dired-side--open)))
 
@@ -135,7 +133,7 @@ When nil, `dired-side-follow-file' only shows the sidebar."
 (defun dired-side-jump ()
   "Jump to the sidebar window.  Open it if hidden."
   (interactive)
-  (select-window (or (dired-side-get-window) (dired-side--open))))
+  (select-window (or (dired-side--window) (dired-side--open))))
 
 ;;;###autoload
 (defun dired-side-follow-file ()

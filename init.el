@@ -2458,22 +2458,10 @@ Advises `magit-diff-visit-directory'."
     (interactive)
     (popbuf-frame #'tab-bar-tree-agents-render
                   '((window-parameters (mode-line-format) (tab-line-format)))))
-  (defun +tab-bar-tree-agents-icon (name)
-    "Return the codicon NAME as an agent tree icon."
-    (require 'nerd-icons)
-    (concat (nerd-icons-codicon name) " "))
   :config
   (setq tab-bar-tree-agents-tab-color-function #'tab-bar-theme-tab-color)
-  (setq tab-bar-tree-agents-icon (+tab-bar-tree-agents-icon "nf-cod-copilot"))
-  (setq tab-bar-tree-agents-status-icons
-        (mapcar (pcase-lambda (`(,status . ,name))
-                  (cons status (+tab-bar-tree-agents-icon name)))
-                '((error . "nf-cod-copilot_error")
-                  (blocked . "nf-cod-copilot_blocked")
-                  (flag . "nf-cod-copilot_warning")
-                  (working . "nf-cod-copilot_in_progress")
-                  (done . "nf-cod-copilot_success")
-                  (idle . "nf-cod-copilot_snooze")))))
+  (when +with-icons
+    (setq tab-bar-tree-agents-icon-function #'tab-bar-tree-agents-nerd-icons)))
 
 (use-package watchcat
   :ensure nil)

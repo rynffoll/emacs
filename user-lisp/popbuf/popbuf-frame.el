@@ -4,7 +4,7 @@
 
 ;; Author: Ruslan Kamashev
 ;; Version: 0.1
-;; Package-Requires: ((emacs "30.1"))
+;; Package-Requires: ((emacs "32.1"))
 ;; Keywords: convenience, frames
 ;; URL: https://github.com/rynffoll/emacs
 
@@ -27,20 +27,18 @@
 ;; `display-buffer-in-child-frame' and shared by its `share-child-frame'
 ;; parameter.
 ;;
-;; The child frame is created lazily on the first `popbuf-frame' call from a
-;; buffer spec (a buffer, a buffer name, or a function returning one; a
-;; function is called inside `save-window-excursion', so providers with
-;; window side effects like `ghostel-project' work as-is).  `popbuf-frame' takes
-;; the spec as an optional argument, defaulting to `popbuf-frame-default-buffer':
+;; The first `popbuf-frame' call makes the child frame.  The optional
+;; argument is a buffer spec: a buffer, a buffer name, or a function that
+;; returns one.  A function is called inside `save-window-excursion', so
+;; one with window side effects, e.g. `ghostel-project', works.  The
+;; default spec is `popbuf-frame-default-buffer':
 ;;
 ;;   (setq popbuf-frame-default-buffer #'ghostel-project)
 ;;   (popbuf-frame)             ; toggle the default buffer
 ;;   (popbuf-frame #'ghostel)   ; toggle some other buffer
 ;;
-;; A single child frame is shared and reused: showing a new spec swaps its
-;; buffer into the child frame's window, while the child frame itself
-;; persists.  Calling `popbuf-frame' for the buffer already shown hides the
-;; child frame.
+;; All specs share one child frame: a new spec replaces the buffer in its
+;; window.  `popbuf-frame' for the buffer on show hides the child frame.
 ;;
 ;; `popbuf-frame' with no argument shows tabs, grouped by
 ;; `popbuf-key-function'; with a spec, no tabs.  The tab of
@@ -90,7 +88,7 @@ Floats in `width' and `height' are fractions of the parent frame.  The
 frame is centered.  `parent-frame', `minibuffer', `visibility',
 `auto-hide-function' and `share-child-frame' are reserved.
 `window-parameters' entries are parameters of the frame's window, as in
-`display-buffer'; they merge, an earlier entry's parameter winning."
+`display-buffer'; the entries merge, and an earlier one wins."
   :type '(alist :key-type symbol :value-type sexp))
 
 (defcustom popbuf-frame-mode-line-pin "■"
@@ -102,23 +100,23 @@ See `popbuf-frame-mode-line-format'."
   "Face of `popbuf-frame-mode-line-pin' on the mode line.")
 
 
-(defvar-local popbuf-frame--pin nil
-  "Pin key this buffer is pinned to, or nil; see `popbuf--key'.")
+(defvar-local popbuf-frame--key nil
+  "Key this buffer is a tab of, or nil; see `popbuf--key'.")
 
 (defvar-local popbuf-frame--pinned nil
   "Non-nil in a buffer pinned by `popbuf-frame-pin'.
-Not in the buffer pinned from `popbuf-frame-default-buffer'.")
+Not in the buffer from `popbuf-frame-default-buffer'.")
 
 ;; A user's decision, not mode state: survive `kill-all-local-variables',
 ;; run on every mode re-run (e.g. `magit-status' on its open buffer).
-(put 'popbuf-frame--pin 'permanent-local t)
+(put 'popbuf-frame--key 'permanent-local t)
 (put 'popbuf-frame--pinned 'permanent-local t)
 
-(defun popbuf-frame--pinned-buffers (key)
-  "Return the live buffers pinned to KEY, the default one first, then by name.
-KEY is a pin key; see `popbuf--key'."
+(defun popbuf-frame--key-buffers (key)
+  "Return the live tabs of KEY, the default one first, then by name.
+See `popbuf--key'."
   (sort (seq-filter (lambda (buffer)
-                      (equal key (buffer-local-value 'popbuf-frame--pin buffer)))
+                      (equal key (buffer-local-value 'popbuf-frame--key buffer)))
                     (buffer-list))
         :key (lambda (buffer)
                (list (if (buffer-local-value 'popbuf-frame--pinned buffer) 1 0)
@@ -129,23 +127,24 @@ KEY is a pin key; see `popbuf--key'."
   (when-let* ((window (popbuf-frame--window)))
     (window-buffer window)))
 
-(defun popbuf-frame--key-buffer (key)
+(defun popbuf-frame--buffer-to-show (key)
   "Return the buffer `popbuf-frame' shows for KEY with no spec.
-The shown buffer if pinned to KEY, else KEY's first pinned buffer.  KEY's
-default buffer is resolved from `popbuf-frame-default-buffer' and pinned
-first if missing, e.g. after it was killed."
-  (let ((pinned (popbuf-frame--pinned-buffers key))
+That is the shown buffer if it is a tab of KEY, else KEY's first tab.  If
+the tab from `popbuf-frame-default-buffer' is missing, e.g. after it was
+killed, add it first."
+  (let ((tabs (popbuf-frame--key-buffers key))
         (shown (popbuf-frame--shown-buffer)))
-    ;; Pin the default unless a visible tab is toggled off or it is pinned.
-    (unless (or (and (memq shown pinned) (popbuf-frame--showing-p shown))
-                (and pinned
-                     (not (buffer-local-value 'popbuf-frame--pinned (car pinned)))))
+    ;; Add the default, unless it is a tab already or a shown tab is
+    ;; toggled off.
+    (unless (or (and (memq shown tabs) (popbuf-frame--showing-p shown))
+                (and tabs
+                     (not (buffer-local-value 'popbuf-frame--pinned (car tabs)))))
       (when-let* ((buffer (and popbuf-frame-default-buffer
                                (popbuf--resolve popbuf-frame-default-buffer))))
         (with-current-buffer buffer
-          (setq popbuf-frame--pin key))
-        (push buffer pinned)))
-    (if (memq shown pinned) shown (car pinned))))
+          (setq popbuf-frame--key key))
+        (push buffer tabs)))
+    (if (memq shown tabs) shown (car tabs))))
 
 (defun popbuf-frame--window ()
   "Return the window of the live popbuf-frame child frame, or nil."
@@ -158,13 +157,13 @@ first if missing, e.g. after it was killed."
 A shown tab is replaced by its neighbor first, so the child frame is not
 deleted with it.  Not the default buffer: killing it closes the child
 frame, and `popbuf-frame' shows a new one.  On `kill-buffer-hook'."
-  (when popbuf-frame--pin
+  (when popbuf-frame--key
     (when-let* ((popbuf-frame--pinned)
                 (buffer (current-buffer))
                 ((eq buffer (popbuf-frame--shown-buffer)))
-                (neighbor (popbuf--neighbor-tab buffer (popbuf-frame-tabs))))
+                (neighbor (popbuf--neighbor-tab buffer (popbuf-frame--tabs))))
       (popbuf--switch-to-tab (popbuf-frame--window) neighbor))
-    (kill-local-variable 'popbuf-frame--pin)
+    (kill-local-variable 'popbuf-frame--key)
     (tab-line-force-update t)))
 
 (defun popbuf-frame--live-child-frame ()
@@ -278,32 +277,31 @@ window WINDOW-PARAMETERS."
     (select-frame-set-input-focus child-frame)))
 
 
-(defun popbuf-frame-tabs ()
-  "Return the popbuf-frame's tabs, the buffers pinned to its pin key, or nil.
+(defun popbuf-frame--tabs ()
+  "Return the tabs of the popbuf-frame's key, or nil.
 The key is set by `popbuf-frame' without a spec."
   (when-let* ((window (popbuf-frame--window))
-              (key (window-parameter window 'popbuf-frame-tabs)))
-    (popbuf-frame--pinned-buffers key)))
+              (key (window-parameter window 'popbuf-frame-key)))
+    (popbuf-frame--key-buffers key)))
 
 ;;;###autoload
 (defun popbuf-frame-pin ()
-  "Pin the current buffer as a popbuf-frame tab of its pin key.
-See `popbuf-key-function'.  Called in a pinned buffer, unpin it,
-hiding the popbuf-frame when it is on show.  Pins last for the session and
-are dropped with their buffer."
+  "Pin or unpin the current buffer as a popbuf-frame tab of its key.
+See `popbuf-key-function'.  Unpinning hides the popbuf-frame if it shows
+the buffer.  A pin lasts until the buffer is killed."
   (interactive)
   ;; Before `popbuf-frame--hide' makes the parent frame's buffer current.
   (let ((name (buffer-name)))
-    (if popbuf-frame--pin
+    (if popbuf-frame--key
         (progn
-          (kill-local-variable 'popbuf-frame--pin)
+          (kill-local-variable 'popbuf-frame--key)
           (kill-local-variable 'popbuf-frame--pinned)
           (tab-line-force-update t)
           ;; Before the message: it goes to the parent frame's echo area.
           (when (popbuf-frame--showing-p (current-buffer))
             (popbuf-frame--hide))
           (message "popbuf-frame: unpinned buffer `%s'" name))
-      (setq popbuf-frame--pin (popbuf--key)
+      (setq popbuf-frame--key (popbuf--key)
             popbuf-frame--pinned t)
       (tab-line-force-update t)
       (message "popbuf-frame: pinned buffer `%s'" name))))
@@ -320,9 +318,9 @@ are dropped with their buffer."
 (defun popbuf-frame (&optional spec parameters)
   "Toggle the popbuf-frame child frame showing SPEC.
 SPEC is a buffer, a buffer name, or a function returning one; a function
-is called inside `save-window-excursion'.  Without SPEC, show the last
-shown of the buffers pinned under the current key, else the one from
-`popbuf-frame-default-buffer'; they are tabs.
+is called inside `save-window-excursion'.  Without SPEC, show a tab of the
+current key: the buffer that the child frame has, if it is a tab, else
+the first tab, that of `popbuf-frame-default-buffer' if it is set.
 Return the buffer if shown, nil if hidden.
 
 PARAMETERS override `popbuf-frame-parameters' for this call."
@@ -338,9 +336,9 @@ PARAMETERS override `popbuf-frame-parameters' for this call."
          (buffer (with-selected-frame parent-frame
                    (if spec
                        (popbuf--resolve spec)
-                     (popbuf-frame--key-buffer key)))))
+                     (popbuf-frame--buffer-to-show key)))))
     (unless (buffer-live-p buffer)
-      (user-error "popbuf-frame: spec yielded no buffer"))
+      (user-error "popbuf-frame: the spec gives no buffer"))
     (cond
      ((popbuf-frame--showing-p buffer)
       (popbuf-frame--hide)
@@ -354,8 +352,8 @@ PARAMETERS override `popbuf-frame-parameters' for this call."
        parent-frame buffer parameters
        `(,@window-parameters
          (popbuf-frame-window-parameters . ,(mapcar #'car window-parameters))
-         (popbuf-frame-tabs . ,key)
-         (popbuf-tabs . popbuf-frame-tabs)))
+         (popbuf-frame-key . ,key)
+         (popbuf-tabs . popbuf-frame--tabs)))
       buffer))))
 
 ;;;###autoload

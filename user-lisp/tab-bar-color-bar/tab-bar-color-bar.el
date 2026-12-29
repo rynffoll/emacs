@@ -4,7 +4,7 @@
 
 ;; Author: Ruslan Kamashev
 ;; Version: 0.1
-;; Package-Requires: ((emacs "30.1"))
+;; Package-Requires: ((emacs "32.1"))
 ;; Keywords: convenience, tools
 ;; URL: https://github.com/rynffoll/emacs
 
@@ -175,10 +175,8 @@ HEIGHT are resolved pixels, which differ between frames.  SYMBOL is the
 terminal bar string.")
 
 ;; Workaround: `tab-bar-auto-width' pads a tab with copies of its first
-;; character's properties.  Copies of a bar's `display' are `eq', draw
-;; as one element, never widen the tab, and hang redisplay.  This lead
-;; has no `display', so the copies are plain spaces.  Drawn as a 1-pixel
-;; `thin-space'; terminals need no lead.
+;; character's properties, and a copied `display' hangs redisplay.  This
+;; character has none.
 (defconst tab-bar-color-bar--lead (string #x200b)
   "Zero-width space leading a graphic bar.")
 
@@ -186,8 +184,7 @@ terminal bar string.")
   "Return a new bar string in COLOR, WIDTH by HEIGHT pixels.
 CURRENT-P draws the current tab's bar.  A nil COLOR gives a blank."
   (if (tab-bar-color-bar--image-p)
-      ;; The painted part is an image exactly that wide.  The rest is a
-      ;; transparent `space'; PBM 0 bits would be opaque white.
+      ;; The rest is a `space': PBM 0 bits would be opaque white.
       (let ((painted (cond ((not color) 0) (current-p width) (t 1))))
         (concat
          tab-bar-color-bar--lead
@@ -207,12 +204,9 @@ CURRENT-P draws the current tab's bar.  A nil COLOR gives a blank."
 
 ;;;###autoload
 (defun tab-bar-color-bar-strut ()
-  "Return an empty string as tall as the tab bar row, aligned like a bar.
-This is a strut: an invisible element of zero width that gives the row
-it is in a minimum height.  Put it in another row, e.g. a header line,
-to give that row the tab bar's height; for use in
-`tab-bar-tree-header-format'.  Return \"\" if bars are not drawn as
-images."
+  "Return a zero-width string as tall as the tab bar row.
+Put it in another row, e.g. in `tab-bar-tree-header-format', to give that
+row the height of the tab bar.  Return \"\" if bars are not images."
   (if-let* (((tab-bar-color-bar--drawn-p))
             ((tab-bar-color-bar--image-p))
             (font (font-info (face-font 'tab-bar))))

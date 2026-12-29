@@ -17,7 +17,8 @@
 
 ;; A card is (TITLE HEADER ROWS DETAILS SOURCE-TITLE SOURCE).  HEADER
 ;; is (ICON TITLE SUMMARY LABEL): ICON a variable holding the icon, as
-;; the config sets it, or (VARIABLE . KEY) for an alist of icons;
+;; the config sets it, or (VARIABLE . ARG) to call the function in
+;; VARIABLE with ARG;
 ;; SUMMARY a list of (TEXT FACE).  A row is (KIND COL SEGMENTS LABEL):
 ;; KIND is `group', `tab', `current' or `node'; COL the column of its
 ;; first segment, in columns of the tab font, as the tree places it;
@@ -129,7 +130,7 @@
         (svg-text svg (string-trim
                        (substring-no-properties
                         (if (consp icon)
-                            (alist-get (cdr icon) (symbol-value (car icon)))
+                            (funcall (symbol-value (car icon)) (cdr icon))
                           (symbol-value icon))))
                   :x (+ left pad) :y hy :fill muted :font-size fs
                   :font-family "Symbols Nerd Font Mono, monospace")

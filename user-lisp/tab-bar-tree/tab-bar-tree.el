@@ -4,7 +4,7 @@
 
 ;; Author: Ruslan Kamashev
 ;; Version: 0.1
-;; Package-Requires: ((emacs "31.1"))
+;; Package-Requires: ((emacs "32.1"))
 ;; Keywords: convenience, frames
 ;; URL: https://github.com/rynffoll/emacs
 
@@ -55,9 +55,9 @@ is not created on a frame narrower than twice that width."
 
 (defcustom tab-bar-tree-tab-background nil
   "Non-nil means labels keep the background of their faces.
-If nil, labels use the default background and the current tab is
-distinguished only by its indicator.  Takes effect on the next render,
-e.g. \\[tab-bar-tree-refresh]."
+If nil, labels use the default background.  Then only the indicator and
+`tab-bar-tree-current-tab-background-function' mark the current tab.
+Takes effect on the next render, e.g. \\[tab-bar-tree-refresh]."
   :type 'boolean
   :group 'tab-bar-tree)
 
@@ -153,7 +153,7 @@ Other tab changes are caught by tab-bar hooks and advice on
     (disable-theme-functions tab-bar-tree--theme-changed)
     ;; Window parameters are not restored from a desktop file.
     (desktop-after-read-hook tab-bar-tree--show)
-    (after-make-frame-functions tab-bar-tree--make-frame))
+    (after-make-frame-functions tab-bar-tree--after-make-frame))
   "List of (HOOK FUNCTION) entries added by the mode.
 They go after the hook's other functions, e.g.
 `tab-bar-move-tab-to-group' or one clearing a mark.")
@@ -212,7 +212,7 @@ The window can be on an invisible frame, e.g. that of a popup.")
         (with-current-buffer (get-buffer-create name)
           (tab-bar-tree-buffer-mode)
           (setq tab-bar-tree--frame (or frame (selected-frame)))
-          (add-hook 'after-delete-frame-functions #'tab-bar-tree--delete-frame)
+          (add-hook 'after-delete-frame-functions #'tab-bar-tree--after-delete-frame)
           (current-buffer)))))
 
 (defun tab-bar-tree-buffers ()
@@ -244,7 +244,7 @@ The window can be on an invisible frame, e.g. that of a popup.")
     (select-window other)))
 
 (defun tab-bar-tree-select (&optional event)
-  "Select the tab on the current line, fold its group, or run its action.
+  "Select the tab, fold the group or run the action of the current line.
 If EVENT is a mouse event, act on the clicked line instead."
   (interactive (list last-input-event))
   (let* ((position (and (mouse-event-p event) (event-start event)))
@@ -267,9 +267,8 @@ If EVENT is a mouse event, act on the clicked line instead."
         (when tab-p
           (quit-window nil window)
           (select-frame-set-input-focus frame)))
-       ;; Leave the tree window before selecting a tab, so that it is not
-       ;; saved as the old tab's selected window.  Toggling a group from
-       ;; the keyboard keeps focus.
+       ;; Leave the tree first, else the old tab saves it as selected.  A
+       ;; group toggle from the keyboard keeps focus.
        ((and (eq window (selected-window)) (or position tab-p))
         (tab-bar-tree--leave-window)))
       (with-selected-frame frame
@@ -476,7 +475,6 @@ is gone keeps its line number."
     (when (window-live-p window)
       (let ((pos (save-excursion
                    (goto-char (point-min))
-                   ;; The Nth line with ID, else the last one.
                    (let (found)
                      (while (and (>= n 0) (not (eobp)))
                        (when (equal (tab-bar-tree--line-id) id)
@@ -512,7 +510,7 @@ point on its line."
                   (pcase-dolist (`(,beg ,end ,properties) intervals)
                     (set-text-properties (1+ beg) (1+ end) properties))
                 (set-text-properties (point-min) (point-max) nil)))
-            ;; By the new properties.
+            ;; The new properties have the line ids.
             (tab-bar-tree--restore-window-places places)))))))
 
 (defun tab-bar-tree--replace-text (source)
@@ -605,7 +603,6 @@ Usable for display outside the side window too, e.g. in a child frame."
               (let* ((node (alist-get i tab-bar-tree--nodes))
                      (children (plist-get node :children))
                      (key (and children (tab-bar-tree--tab-key tab)))
-                     ;; `mouse-face' covers the label only.
                      (label (propertize
                              (funcall tab-bar-tab-name-format-function tab i)
                              'mouse-face 'highlight))
@@ -638,14 +635,9 @@ Usable for display outside the side window too, e.g. in a child frame."
     buf))
 
 (defun tab-bar-tree--header-format-list (format-list)
-  "Return items of FORMAT-LIST concatenated, as `tab-bar-format-list'.
+  "Return the labels of the items of FORMAT-LIST, concatenated.
 FORMAT-LIST is `tab-bar-tree-header-format' or part of it."
-  (mapconcat (lambda (item)
-               (let ((value (funcall item)))
-                 (if (stringp value)
-                     value
-                   (mapconcat #'tab-bar-tree--menu-item value))))
-             format-list))
+  (mapconcat #'tab-bar-tree--menu-item (tab-bar-format-list format-list)))
 
 (defun tab-bar-tree--menu-item (item)
   "Return the label of tab bar menu ITEM.
@@ -696,7 +688,6 @@ Truncate its left part so that the right-aligned rest fits after it."
   (let ((pixels (- pixels (string-pixel-width "…" (current-buffer))))
         (low 0)
         (high (length string)))
-    ;; The longest prefix that fits.
     (while (< low high)
       (let ((mid (/ (+ low high 1) 2)))
         (if (<= (string-pixel-width (substring string 0 mid) (current-buffer))
@@ -777,10 +768,6 @@ See `tab-bar-tab-name-format-truncated'.  An item for
   "Return the tree window's width in columns."
   (alist-get 'window-width tab-bar-tree-display-alist))
 
-(defun tab-bar-tree--pixel-width ()
-  "Return the tree window's pinned pixel width."
-  (* (tab-bar-tree--width) (frame-char-width)))
-
 (defvar-local tab-bar-tree--remap-cookies nil
   "Face remapping cookies added by `tab-bar-tree--remap-faces'.")
 
@@ -824,6 +811,7 @@ bar, also gets its background.  Label backgrounds follow
 
 (define-derived-mode tab-bar-tree-buffer-mode special-mode "TabTree"
   "Major mode for the tab tree buffer."
+  :interactive nil
   ;; Rendered, not edited.
   (buffer-disable-undo)
   (setq cursor-type nil
@@ -847,11 +835,11 @@ bar, also gets its background.  Label backgrounds follow
   ;; No horizontal scrolling in a narrow window, as in
   ;; `speedbar-window-mode'.
   (setq-local auto-hscroll-mode nil)
-  ;; Delete the side windows here: `tab-bar-tree--delete-window' refuses
-  ;; while the mode is on, leaving them showing another buffer.
   (add-hook 'window-buffer-change-functions #'tab-bar-tree--window-shown nil t)
   (add-hook 'window-size-change-functions #'tab-bar-tree--window-shown nil t)
-  (add-hook 'kill-buffer-hook #'tab-bar-tree--kill-buffer nil t))
+  ;; Else the side windows show another buffer:
+  ;; `tab-bar-tree--delete-window' keeps them while the mode is on.
+  (add-hook 'kill-buffer-hook #'tab-bar-tree--delete-side-windows nil t))
 
 (defvar tab-bar-tree-mode)
 
@@ -860,7 +848,7 @@ bar, also gets its background.  Label backgrounds follow
 Value of the `delete-window' window parameter.  Allows deleting a tree
 window restored from a configuration saved while the mode was on."
   (unless tab-bar-tree-mode
-    (tab-bar-tree--forget-window window)))
+    (tab-bar-tree--force-delete-window window)))
 
 (defvar tab-bar-tree--window-parameters
   '((no-other-window . t)
@@ -871,10 +859,13 @@ window restored from a configuration saved while the mode was on."
 (defvar tab-bar-tree--persistent-parameters nil
   "Parameters the mode added to `window-persistent-parameters'.")
 
+(defvar tab-bar-tree--tab-bar-show nil
+  "List of the `tab-bar-show' that the mode replaced, or nil.")
+
 (defvar tab-bar-tree--advised nil
   "Functions the mode advised to re-render the tree.")
 
-(defun tab-bar-tree--window (buffer)
+(defun tab-bar-tree--display (buffer)
   "Show BUFFER in the selected frame's tree window and return the window.
 Reapply width, parameters and dedication to a reused window: a window
 restored from a desktop file or a tab's `ws' has no parameters, and
@@ -891,7 +882,7 @@ restored from a desktop file or a tab's `ws' has no parameters, and
                           . ,tab-bar-tree--window-parameters))))
               ;; Pixelwise: a tab's window configuration may restore a
               ;; width off by less than a column.
-              (delta (- (tab-bar-tree--pixel-width)
+              (delta (- (* (tab-bar-tree--width) (frame-char-width))
                         (window-pixel-width window))))
     (unless (zerop delta)
       ;; IGNORE t: a side window sharing the column, e.g. `dired-side',
@@ -923,7 +914,7 @@ unsplittable frame, or on one too narrow for a new tree window."
               (and (not (tab-bar-tree--windows))
                    (< (frame-width) (* 2 (tab-bar-tree--width)))))
     (let ((tab-bar-tree--updating t))
-      (tab-bar-tree--window (tab-bar-tree-render)))))
+      (tab-bar-tree--display (tab-bar-tree-render)))))
 
 (defun tab-bar-tree-update-buffer (buffer)
   "Re-render the tree BUFFER if a visible window shows it.
@@ -994,7 +985,7 @@ deferred to a timer."
   (unless (eq theme 'user)
     (tab-bar-tree-update)))
 
-(defun tab-bar-tree--make-frame (frame)
+(defun tab-bar-tree--after-make-frame (frame)
   "Show the tree in FRAME once it is set up."
   ;; Deferred: `clone-frame' copies the windows after this hook, and with
   ;; them a tree window showing the original frame's buffer.
@@ -1006,7 +997,7 @@ deferred to a timer."
     (with-selected-frame frame
       (tab-bar-tree--show))))
 
-(defun tab-bar-tree--delete-frame (frame)
+(defun tab-bar-tree--after-delete-frame (frame)
   "Kill the tree buffers of FRAME, with any base name."
   (dolist (buffer (buffer-list))
     (when (eq (buffer-local-value 'tab-bar-tree--frame buffer) frame)
@@ -1046,26 +1037,27 @@ Clicks in the tree do not select its window."
   (when-let* ((window (tab-bar-tree--show)))
     (select-window window)))
 
-(defun tab-bar-tree--forget-window (window)
+(defun tab-bar-tree--force-delete-window (window)
   "Delete WINDOW, ignoring its `delete-window' parameter."
   (let ((ignore-window-parameters t))
     (delete-window window)))
 
-(defun tab-bar-tree--kill-buffer ()
+(defun tab-bar-tree--delete-side-windows ()
   "Delete the side windows showing the current buffer.
 Run from `kill-buffer-hook'.  Other windows, e.g. a child frame's sole
 window, are left to `kill-buffer'."
   (dolist (window (get-buffer-window-list (current-buffer) nil t))
     (when (window-parameter window 'window-side)
-      (tab-bar-tree--forget-window window))))
+      (tab-bar-tree--force-delete-window window))))
 
 (defun tab-bar-tree--restore-windows (function frame windows type)
   "Delete tree windows among WINDOWS, then call FUNCTION.
 FUNCTION gets FRAME, the remaining windows and TYPE.
 Around advice for the function `tab-bar-select-restore-windows': tabs
 saved while the mode was on show tree buffers killed by turning it off.
-Covers only the option's default value.  Match by buffer name: a killed
-buffer has no mode, and a window restored from `ws' has no parameters."
+It has no effect if the option of that name has a non-default value.
+Match by buffer name: a killed buffer has no mode, and a window restored
+from `ws' has no parameters."
   (funcall function frame
            (seq-remove
             (pcase-lambda (`(,window ,buffer))
@@ -1074,7 +1066,7 @@ buffer has no mode, and a window restored from `ws' has no parameters."
                                          (buffer-last-name buffer)
                                        buffer))
                 (when (window-live-p window)
-                  (tab-bar-tree--forget-window window))
+                  (tab-bar-tree--force-delete-window window))
                 t))
             windows)
            type))
@@ -1115,6 +1107,8 @@ The tab bar is hidden while the mode is on."
         ;; Kept when the mode is off: tabs still reference killed tree buffers.
         (advice-add 'tab-bar-select-restore-windows :around
                     #'tab-bar-tree--restore-windows)
+        (unless tab-bar-tree--tab-bar-show
+          (setq tab-bar-tree--tab-bar-show (list tab-bar-show)))
         ;; `setopt': the :set of `tab-bar-show' applies it to every frame.
         (setopt tab-bar-show nil)
         (mapc #'tab-bar-tree--show-frame (frame-list)))
@@ -1129,7 +1123,8 @@ The tab bar is hidden while the mode is on."
     ;; Other tabs drop the tree window on selection, see
     ;; `tab-bar-tree--restore-windows'.
     (mapc #'kill-buffer (tab-bar-tree-buffers))
-    (setopt tab-bar-show t)))
+    (when tab-bar-tree--tab-bar-show
+      (setopt tab-bar-show (pop tab-bar-tree--tab-bar-show)))))
 
 (provide 'tab-bar-tree)
 ;;; tab-bar-tree.el ends here

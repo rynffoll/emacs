@@ -4,7 +4,7 @@
 
 ;; Author: Ruslan Kamashev
 ;; Version: 0.1
-;; Package-Requires: ((emacs "30.1"))
+;; Package-Requires: ((emacs "32.1"))
 ;; Keywords: convenience, tools
 ;; URL: https://github.com/rynffoll/emacs
 
@@ -27,39 +27,26 @@
 ;; Provides per-project named layouts via `project-x-layouts'.
 ;; Each layout is a function or a list of functions arranging windows.
 ;; When more than one layout is defined, `project-x-open-layout' prompts
-;; for the one to open.  Can be set per-project via .dir-locals.el.
+;; for the one to open.  .dir-locals.el can set the layouts per project.
 
 ;;; Code:
 
 (require 'project)
-(require 'seq)
 
 (defgroup project-x nil
   "Project extensions."
   :group 'project)
 
 
-(defun project-x--layout-value-p (layout)
-  "Return non-nil when LAYOUT is a function or a list of functions."
-  (or (functionp layout)
-      (and (listp layout) (seq-every-p #'functionp layout))))
-
 (defcustom project-x-layouts nil
   "Named layouts for projects.
 An alist mapping a layout NAME (a string) to a LAYOUT, where LAYOUT is
 either a function or a list of functions called in order to build the
-layout.  Can be set per-project via .dir-locals.el."
+layout.  Can be set per-project via .dir-locals.el; Emacs asks before it
+uses such a value, as a layout can run any code."
   :type '(alist :key-type string
                 :value-type (choice function (repeat function)))
-  :group 'project-x
-  :safe (lambda (v)
-          (and (listp v)
-               (seq-every-p
-                (lambda (entry)
-                  (and (consp entry)
-                       (stringp (car entry))
-                       (project-x--layout-value-p (cdr entry))))
-                v))))
+  :group 'project-x)
 
 
 ;;;###autoload

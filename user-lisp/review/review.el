@@ -4,7 +4,7 @@
 
 ;; Author: Ruslan Kamashev
 ;; Version: 0.1
-;; Package-Requires: ((emacs "30.1"))
+;; Package-Requires: ((emacs "32.1"))
 ;; Keywords: tools, convenience
 ;; URL: https://github.com/rynffoll/emacs
 
@@ -31,7 +31,6 @@
 ;;; Code:
 
 (require 'project)
-(require 'subr-x)
 (require 'seq)
 (require 'rx)
 
@@ -47,6 +46,7 @@
 (declare-function org-element-property "org-element" (property node))
 (declare-function flymake-make-diagnostic "flymake" (locus beg end type text &optional data overlay-properties))
 (declare-function flymake-diag-region "flymake" (buffer line &optional col))
+(defvar org-capture-entry)
 (defvar org-capture-initial)
 
 (defgroup review nil
@@ -79,10 +79,9 @@ after review.org is saved.  It must also submit the message, e.g.
   :type 'sexp)
 
 (defcustom review-note-prefix "review: "
-  "String prepended to each review note in its Flymake diagnostic message.
-Marks notes from this backend apart from other `:note' diagnostics (eglot,
-etc.) in the echo area, sideline, and `flymake-show-buffer-diagnostics'.
-Set to \"rev: \" for a shorter tag, or \"\" to disable."
+  "Prefix of each review note in Flymake messages.
+It tells the notes apart from other `:note' diagnostics, e.g. from Eglot.
+Set it to \"\" for no prefix."
   :type 'string)
 
 
@@ -93,7 +92,9 @@ Set to \"rev: \" for a shorter tag, or \"\" to disable."
 
 (defun review--root ()
   "Return the project root, or `default-directory' outside a project."
-  (or (ignore-errors (project-root (project-current))) default-directory))
+  (if-let* ((project (project-current)))
+      (project-root project)
+    default-directory))
 
 (defun review-file ()
   "Return the file name of the current project's review.org."
@@ -110,7 +111,6 @@ Set to \"rev: \" for a shorter tag, or \"\" to disable."
   "Return the source block language for the buffer being captured."
   (let* ((buf  (org-capture-get :original-buffer))
          (mode (if (buffer-live-p buf) (buffer-local-value 'major-mode buf) major-mode)))
-    ;; python-ts-mode -> python, go-mode -> go, emacs-lisp-mode -> emacs-lisp
     (replace-regexp-in-string (rx (? "-ts") "-mode" eos) "" (symbol-name mode))))
 
 (defun review--src-block ()
@@ -157,12 +157,12 @@ The `-*-' line of the template sets save and revert hooks; add them to
 
 (defun review--ensure-template ()
   "Set up review.org from the template when the current buffer is empty.
-Insert the template, activate its `#+TODO:' keywords, and apply the
-`-*-' hook cookie, so a freshly created (or empty) review.org wires up."
+Insert the template, activate its `#+TODO:' keywords and apply its
+`-*-' line."
   (when (= (point-min) (point-max))
     (insert (review--template))
-    (org-set-regexps-and-options)        ; activate #+TODO
-    (hack-local-variables)))             ; apply the -*- save/revert hooks
+    (org-set-regexps-and-options)
+    (hack-local-variables)))
 
 (defun review--ensure-file ()
   "Return the file name of review.org, set up from the template if empty."
@@ -186,12 +186,13 @@ Insert the template, activate its `#+TODO:' keywords, and apply the
 The selection (or line) is captured into the entry's `#+begin_src' block."
   (interactive)
   (pcase-let ((`(,beg . ,end) (review--bounds)))
-    (let ((org-capture-initial (buffer-substring-no-properties beg end))
+    (let ((org-capture-entry review-capture-template)
+          (org-capture-initial (buffer-substring-no-properties beg end))
           (review--note-link
            (and buffer-file-name
                 (review--make-link buffer-file-name (line-number-at-pos beg t)
                                    (review--root)))))
-      (org-capture nil (car review-capture-template)))))
+      (org-capture))))
 
 ;;;###autoload
 (defun review-open ()
@@ -216,11 +217,11 @@ The selection (or line) is captured into the entry's `#+begin_src' block."
 
 ;;; Flymake backend — open (TODO) notes as :note diagnostics (eglot-style)
 
-(defvar review--db (make-hash-table :test 'equal)
-  "Cache: review.org path -> (SIGNAL . TABLE).
+(defvar review--cache (make-hash-table :test 'equal)
+  "Cache: review.org path -> (TICK . TABLE).
 TABLE maps a target file's truename to a list of (LINE STATUS NOTE).")
 
-(defun review--signal (review)
+(defun review--tick (review)
   "Return the modification tick of REVIEW if visited, else its mtime."
   ;; PERF: Each Flymake check calls this; `find-buffer-visiting' is slow.
   (if-let* ((buf (get-file-buffer review)))
@@ -260,12 +261,12 @@ TABLE maps a target file's truename to a list of (LINE STATUS NOTE).")
   "Return a list of (LINE STATUS NOTE) for FILE from review.org."
   (let ((review (review-file)))
     (when (file-exists-p review)
-      (let ((entry (gethash review review--db)))
-        (unless (and entry (equal (car entry) (review--signal review)))
-          ;; The parse visits the file, which changes the kind of signal.
+      (let ((entry (gethash review review--cache)))
+        (unless (and entry (equal (car entry) (review--tick review)))
+          ;; The parse visits the file, which changes the kind of tick.
           (let ((table (review--parse review)))
-            (setq entry (cons (review--signal review) table)))
-          (puthash review entry review--db))
+            (setq entry (cons (review--tick review) table)))
+          (puthash review entry review--cache))
         (gethash (file-truename file) (cdr entry))))))
 
 (defvar-local review--report-fn nil
@@ -282,8 +283,7 @@ TABLE maps a target file's truename to a list of (LINE STATUS NOTE).")
             (when (and file (not (review--review-file-p file)))
               (dolist (a (review-annotations file))
                 (unless (equal (nth 1 a) "DONE")
-                  ;; `flymake-diag-region' clamps the line into the buffer and
-                  ;; returns nil for a line it cannot place at all.
+                  ;; `flymake-diag-region' clamps the line, or returns nil.
                   (when-let* ((region (flymake-diag-region buffer (nth 0 a)))
                               (note (nth 2 a)))
                     (push (flymake-make-diagnostic
@@ -291,7 +291,7 @@ TABLE maps a target file's truename to a list of (LINE STATUS NOTE).")
                            :note (concat review-note-prefix
                                          (if (string-empty-p note) "(no note)" note)))
                           diags)))))
-            ;; :force t -- notes come from review.org, so no run token can stale them
+            ;; `:force': also report outside a Flymake check, e.g. after a save.
             (funcall review--report-fn diags
                      :region (cons (point-min) (point-max))
                      :force t)))))))
@@ -307,11 +307,13 @@ For `flymake-diagnostic-functions'."
 
 (defun review--propagate (root)
   "Report the review notes of the buffers that visit files under ROOT."
-  (dolist (buf (buffer-list))
-    (when (buffer-local-value 'review--report-fn buf)
-      (let ((f (buffer-local-value 'buffer-file-name buf)))
-        (when (and f (file-in-directory-p f root))
-          (review--report buf))))))
+  ;; PERF: Not `file-in-directory-p': it resolves both names each time.
+  (let ((root (abbreviate-file-name (file-truename root))))
+    (dolist (buf (buffer-list))
+      (when-let* (((buffer-local-value 'review--report-fn buf))
+                  (file (buffer-local-value 'buffer-file-truename buf))
+                  ((string-prefix-p root file)))
+        (review--report buf)))))
 
 (defun review--after-finalize ()
   "Report the captured note in its source buffer."

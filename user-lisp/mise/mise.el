@@ -2,6 +2,11 @@
 
 ;; Copyright (C) 2026  Ruslan Kamashev
 
+;; Author: Ruslan Kamashev
+;; Version: 0.1
+;; Package-Requires: ((emacs "32.1"))
+;; Keywords: tools
+
 ;;; Commentary:
 
 ;; Definitions shared by `mise-mode' and `mise-env'.

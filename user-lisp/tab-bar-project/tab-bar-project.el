@@ -4,7 +4,7 @@
 
 ;; Author: Ruslan Kamashev
 ;; Version: 0.1
-;; Package-Requires: ((emacs "31.1"))
+;; Package-Requires: ((emacs "32.1"))
 ;; Keywords: convenience, frames, vc
 ;; URL: https://github.com/rynffoll/emacs
 
@@ -30,9 +30,9 @@
 ;; so their hooks run.  `tab-bar-project-group-by-repository' groups
 ;; the git working trees of a repository, and
 ;; `tab-bar-project-tab-name-format-group' shortens tab names in a
-;; group.  A group comes with its second tab and goes with the last but
-;; one, unless `tab-bar-project-group-single-tabs' is non-nil.  Tabs
-;; are looked up in the selected frame.
+;; group.  A group appears with its second tab and disappears when one
+;; tab is left, unless `tab-bar-project-group-single-tabs' is non-nil.
+;; Tabs are looked up in the selected frame.
 ;;
 ;; `tab-bar-project-mode' remaps `project-switch-project' and
 ;; `project-kill-buffers' to this package's commands, selects the tab of
@@ -79,8 +79,8 @@ That is a project tab named as its group; see
 
 (defcustom tab-bar-project-group-single-tabs nil
   "If non-nil, group a project tab even when it is alone in its group.
-If nil, a group comes with its second tab and goes with the last but
-one."
+If nil, a group appears with its second tab and disappears when one tab
+is left."
   :type 'boolean
   :group 'tab-bar-project)
 
@@ -133,8 +133,8 @@ For `tab-bar-project-group-function'."
 (defun tab-bar-project-tab-name-format-group (name tab _i)
   "Remove TAB's group and \"_\" after it from the start of NAME.
 E.g. \"app_feature\" in the group \"app\" becomes \"feature\", and
-\"app\" becomes `tab-bar-project-main-tab-name'.  Other than project
-tabs keep NAME.  For `tab-bar-tab-name-format-functions', before
+\"app\" becomes `tab-bar-project-main-tab-name'.  A tab without a
+project keeps NAME.  For `tab-bar-tab-name-format-functions', before
 `tab-bar-tab-name-format-truncated'."
   (let ((group (and (tab-bar-project-root tab)
                     (funcall tab-bar-tab-group-function tab))))
@@ -153,9 +153,8 @@ tabs keep NAME.  For `tab-bar-tab-name-format-functions', before
   "Return non-nil if TAB's project root contains directory DIR.
 DIR is a directory name, as `default-directory'."
   (when-let* ((root (tab-bar-project-root tab)))
-    ;; PERF: Expand DIR only if needed: `expand-file-name' scans
-    ;; `file-name-handler-alist', and callers may test every tab on
-    ;; each redisplay.
+    ;; PERF: Expand DIR only if needed: `expand-file-name' scans the file
+    ;; name handlers, and callers can test every tab on each redisplay.
     (string-prefix-p root (if (string-prefix-p "/" dir)
                               dir
                             (expand-file-name dir)))))
@@ -241,7 +240,8 @@ Per `tab-bar-project-group-function'."
     (funcall tab-bar-project-group-function project)))
 
 (defun tab-bar-project--group-tabs (group)
-  "Return the project tabs in GROUP or, without a group, of a project in it."
+  "Return the project tabs of GROUP.
+A tab without a group is in the group of its project."
   (seq-filter (lambda (tab)
                 (when-let* ((root (tab-bar-project-root tab)))
                   (equal (or (alist-get 'group tab)

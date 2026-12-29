@@ -62,8 +62,8 @@ Remapping affects key bindings only: Lisp callers of
 
 =tab-bar-project-group-by-repository= groups the git working trees of a
 repository under its name: a group per repository, a tab per working
-tree.  A group comes with its second tab and goes with the last but
-one: a repository with one working tree open has no group, unless
+tree.  A group appears with its second tab and disappears when one tab
+is left: a repository with one working tree open has no group, unless
 =tab-bar-project-group-single-tabs= is non-nil.
 
 =tab-bar-project-tab-name-format-group=, for

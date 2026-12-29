@@ -4,7 +4,7 @@
 
 ;; Author: Ruslan Kamashev
 ;; Version: 0.1
-;; Package-Requires: ((emacs "31.1") (agents "0.1") (tab-bar-status "0.1") (tab-bar-tree "0.1") (blinker "0.1"))
+;; Package-Requires: ((emacs "32.1") (agents "0.1") (tab-bar-status "0.1") (tab-bar-tree "0.1") (blinker "0.1"))
 ;; Keywords: tools
 ;; URL: https://github.com/rynffoll/emacs
 
@@ -23,23 +23,21 @@
 
 ;;; Commentary:
 
-;; The tabs of `tab-bar-tree' with the agent sessions in Emacs under
-;; them, in a buffer of its own.  A session's line shows its
-;; status and message as on its tab, from `tab-bar-status', and,
-;; from its transcript, its branch, model and title.  A tab with one
-;; session shows it on the tab's line; a folded tab with more shows the
-;; most urgent one.  TAB on a session shows its latest events, RET goes
-;; to it; on a tab or a group, TAB folds it.  Other buffers of a tab
-;; keep their `tab-bar-status' messages.
+;; A buffer with the tabs of `tab-bar-tree' and the agent sessions under
+;; them.  A session's line shows its status and message, from
+;; `tab-bar-status', and its branch, model and title, from its
+;; transcript.  A tab with one session shows it on the tab's line.  A
+;; folded tab with more shows the most urgent one.  On a session, TAB
+;; shows its latest events and RET goes to it.  On a tab or a group, TAB
+;; folds it.  Other buffers of a tab keep their `tab-bar-status' messages.
 ;;
 ;; The sessions are those of `agents'.  The methods in
 ;; tab-bar-tree-agents-claude.el and tab-bar-tree-agents-codex.el read
 ;; their transcripts.
 ;;
-;; The buffer is rendered on events, not on a timer: a change of the
-;; status, the selected tab or the theme, and a write to the transcript
-;; of a working session, which is watched with `file-notify' while it
-;; works.
+;; The buffer renders on events, not on a timer: a change of the status,
+;; the selected tab or the theme, and a write to the transcript of a
+;; working session.  `file-notify' watches that transcript.
 ;;
 ;; `tab-bar-tree-agents' shows the buffer; `tab-bar-tree-agents-render'
 ;; returns it, for display elsewhere, e.g. in a child frame.
@@ -60,20 +58,16 @@
   :group 'tools
   :prefix "tab-bar-tree-agents-")
 
-(defcustom tab-bar-tree-agents-icon nil
-  "String shown before the title in the header line, or nil."
-  :type '(choice (const :tag "None" nil) string)
-  :group 'tab-bar-tree-agents)
-
-(defcustom tab-bar-tree-agents-status-icons nil
-  "Alist of (STATUS . ICON) shown instead of `tab-bar-tree-agents-icon'.
-The header line shows the ICON of the first STATUS that a session has.
-STATUS is a key of `tab-bar-status-alist' or `idle'."
-  :type '(alist :key-type symbol :value-type string)
+(defcustom tab-bar-tree-agents-icon-function nil
+  "Function returning the icon in the header line, or nil for no icon.
+Called with the most urgent status of the sessions, a key of
+`tab-bar-status-alist' or `idle', or with nil if there are no sessions.
+For example, `tab-bar-tree-agents-nerd-icons'."
+  :type '(choice (const :tag "None" nil) function)
   :group 'tab-bar-tree-agents)
 
 (defcustom tab-bar-tree-agents-tab-color-function nil
-  "Function returning the color of the names of a tab's sessions, or nil.
+  "Function returning the color of the labels of a tab's sessions, or nil.
 Called with TAB and its number I, from 1.  For example,
 `tab-bar-theme-tab-color'."
   :type '(choice (const :tag "None" nil) function)
@@ -177,8 +171,8 @@ SIZE is the size of FILE in bytes."
            (string-prefix-p "<pasted_content" text))))
 
 (defun tab-bar-tree-agents--latest-events (events)
-  "Return the :events of a transcript from EVENTS, the latest first.
-The time of each of EVENTS is an ISO 8601 stamp, or nil if unknown."
+  "Return the :events of a transcript, oldest first, from EVENTS.
+EVENTS are latest first.  Each time in them is an ISO 8601 stamp, or nil."
   ;; PERF: Format the times once here, not on each render.
   (mapcar (pcase-lambda (`(,stamp . ,rest))
             (cons (if-let* ((time (tab-bar-tree-agents--parse-time stamp)))
@@ -214,7 +208,7 @@ The tab is the one `tab-bar-status-tab-predicate' matches."
     (1+ index)))
 
 (defun tab-bar-tree-agents-collect-rows ()
-  "Return the rows of the sessions, by tab, then by name.
+  "Return the rows of the sessions, by tab, then by label.
 Sessions without a tab come last.  A row is a plist with :buffer,
 :status, :message, :data, and :tab and its number :i."
   (sort (let ((tabs (funcall tab-bar-tabs-function
@@ -233,8 +227,8 @@ Sessions without a tab come last.  A row is a plist with :buffer,
                   (mapcar #'agents-session-buffer (agents-sessions))))
         :key (lambda (row)
                (list (or (plist-get row :i) most-positive-fixnum)
-                     (tab-bar-tree-agents--session-name (plist-get row :buffer))
-                     ;; Sessions can have the same name.
+                     (tab-bar-tree-agents--session-label (plist-get row :buffer))
+                     ;; Sessions can have the same label.
                      (buffer-name (plist-get row :buffer))))))
 
 (defun tab-bar-tree-agents--status-counts (rows)
@@ -243,8 +237,8 @@ Sessions without a tab come last.  A row is a plist with :buffer,
     (dolist (row rows counts)
       (incf (alist-get (plist-get row :status) counts 0)))))
 
-(defun tab-bar-tree-agents--session-name (buffer)
-  "Return the name to show for the session in BUFFER, e.g. \"claude:test\"."
+(defun tab-bar-tree-agents--session-label (buffer)
+  "Return the label of the session in BUFFER, e.g. \"claude:test\"."
   (let* ((session (agents-buffer-session buffer))
          (backend (symbol-name (agents-session-backend session)))
          (name (agents-session-name session)))
@@ -395,9 +389,6 @@ Stop all other watches."
 (defvar tab-bar-tree-agents--all-rows nil
   "Rows of all tabs while rendering, see `tab-bar-tree-agents-collect-rows'.")
 
-(defvar tab-bar-tree-agents--labels nil
-  "Alist of tab numbers and their labels, cached while rendering.")
-
 (defvar tab-bar-tree-agents--layout-cache nil
   "Value of `tab-bar-tree-agents--layout', cached while rendering.")
 
@@ -407,6 +398,7 @@ Stop all other watches."
 (define-minor-mode tab-bar-tree-agents-buffer-mode
   "Minor mode for agent tree buffers."
   :lighter nil
+  :interactive nil
   (if tab-bar-tree-agents-buffer-mode
       (progn
         (cl-pushnew (current-buffer) tab-bar-tree-agents--buffers)
@@ -463,17 +455,17 @@ See `tab-bar-tree-agents-tab-color-function'."
              (tab (plist-get row :tab)))
     (funcall function tab (plist-get row :i))))
 
-(defun tab-bar-tree-agents--format-session-name (row)
-  "Return the name of the session of ROW, in its tab's color if any."
-  (let ((name (tab-bar-tree-agents--session-name (plist-get row :buffer))))
+(defun tab-bar-tree-agents--format-session-label (row)
+  "Return the label of the session of ROW, in its tab's color if any."
+  (let ((label (tab-bar-tree-agents--session-label (plist-get row :buffer))))
     (if-let* ((color (tab-bar-tree-agents-tab-color row)))
-        (propertize name 'face `(:foreground ,color))
-      name)))
+        (propertize label 'face `(:foreground ,color))
+      label)))
 
 (defun tab-bar-tree-agents--status-x ()
   "Return the x in pixels of the status column.
 The column is after the widest label of a tab with one line, the widest
-session name under a tab and the times of the events."
+session label under a tab and the times of the events."
   (let ((indentation (tab-bar-tree-indentation))
         (time-width (tab-bar-tree-node-text-width "00:00:00"))
         (marker-width (tab-bar-tree-node-text-width
@@ -496,7 +488,7 @@ session name under a tab and the times of the events."
                (push (+ x marker-width time-width) widths)
                (dolist (row rows)
                  (push (+ x (tab-bar-tree-node-text-width
-                             (tab-bar-tree-agents--format-session-name row)))
+                             (tab-bar-tree-agents--format-session-label row)))
                        widths)))))))
      (funcall tab-bar-tabs-function))
     (+ (apply #'max 0 widths)
@@ -516,8 +508,8 @@ columns; :widths is the `tab-bar-tree-agents--right-column-widths'."
            (status-x (tab-bar-tree-agents--status-x))
            (message-x (+ status-x (tab-bar-tree-node-text-width "● ")))
            (end (- (window-body-width window t)
-                   ;; All rows are as wide: measure the first one.  Add
-                   ;; one column before them.
+                   ;; All rows have the same width: measure the first
+                   ;; one.  Add one column before them.
                    (if rows
                        (+ (tab-bar-tree-node-text-width
                            (tab-bar-tree-agents--format-right-columns
@@ -569,7 +561,7 @@ message."
   "Return the node of the session of ROW, its events folded."
   (let ((buffer (plist-get row :buffer)))
     (list :label (lambda ()
-                   (concat (tab-bar-tree-agents--format-session-name row)
+                   (concat (tab-bar-tree-agents--format-session-label row)
                            (tab-bar-tree-agents--session-text row)))
           :key buffer
           :folded t
@@ -581,25 +573,20 @@ message."
   "Return the label of TAB at number I.
 If ROWS is non-nil, omit the statuses of TAB: the session lines show
 them."
-  (with-memoization (alist-get i tab-bar-tree-agents--labels)
-    (let ((tab-bar-tab-name-format-functions
-           (if rows
-               (remq #'tab-bar-status-tab-name-format
-                     tab-bar-tab-name-format-functions)
-             tab-bar-tab-name-format-functions)))
-      (funcall tab-bar-tree-agents--base-tab-name-format-function tab i))))
-
-(defconst tab-bar-tree-agents--urgent-statuses '(blocked error working done)
-  "Statuses that a folded tab shows first, the most urgent first.")
+  (let ((tab-bar-tab-name-format-functions
+         (if rows
+             (remq #'tab-bar-status-tab-name-format
+                   tab-bar-tab-name-format-functions)
+           tab-bar-tab-name-format-functions)))
+    (funcall tab-bar-tree-agents--base-tab-name-format-function tab i)))
 
 (defun tab-bar-tree-agents--most-urgent-row (rows)
-  "Return the most urgent row of ROWS, else the latest one."
+  "Return the most urgent row of ROWS, in `tab-bar-status-alist' order.
+If several rows have that urgency, return the latest one."
   (car (sort rows
              :key (lambda (row)
-                    (list (or (seq-position tab-bar-tree-agents--urgent-statuses
-                                            (plist-get row :status))
-                              (length tab-bar-tree-agents--urgent-statuses))
-                          ;; For equal statuses, the latest session first.
+                    (list (or (tab-bar-status-rank (plist-get row :status))
+                              most-positive-fixnum)
                           (- (float-time (or (plist-get (plist-get row :data) :time)
                                              0))))))))
 
@@ -616,7 +603,7 @@ That is its only session, or the most urgent one if TAB is folded.  For
             (when row
               (let ((text (tab-bar-tree-agents--session-text
                            row
-                           (and folded (tab-bar-tree-agents--session-name
+                           (and folded (tab-bar-tree-agents--session-label
                                         (plist-get row :buffer)))
                            (and folded (length rows)))))
                 ;; The face of the lines under a tab.  The tree does not give it
@@ -652,13 +639,13 @@ session.  The messages of its other buffers follow.  For
 (defun tab-bar-tree-agents--header-title ()
   "Return the icon and the title of the agent trees.
 For `tab-bar-tree-title'."
-  (concat (when-let* ((icon (or (cdr (seq-find (lambda (entry)
-                                                 (assq (car entry)
-                                                       tab-bar-tree-agents--counts))
-                                               tab-bar-tree-agents-status-icons))
-                                tab-bar-tree-agents-icon)))
-            (concat icon " "))
-          (propertize "agents" 'face 'shadow)))
+  (let ((status (seq-find (lambda (status)
+                            (assq status tab-bar-tree-agents--counts))
+                          `(,@(mapcar #'car tab-bar-status-alist) idle))))
+    (concat (when-let* ((function tab-bar-tree-agents-icon-function)
+                        (icon (funcall function status)))
+              (concat icon " "))
+            (propertize "agents" 'face 'shadow))))
 
 (defun tab-bar-tree-agents--header-summary ()
   "Return the indicators of the session statuses, with their counts.
@@ -703,7 +690,6 @@ NAME is the base name of the buffer, by default
                                       all))
     (let* ((tab-bar-tree-agents--all-rows all)
            (tab-bar-tree-agents--layout-cache nil)
-           (tab-bar-tree-agents--labels nil)
            (tab-bar-tree-tab-nodes-function #'tab-bar-tree-agents--tab-nodes)
            (tab-bar-tree-agents--base-tab-name-format-function tab-bar-tab-name-format-function)
            (tab-bar-tab-name-format-function #'tab-bar-tree-agents--tab-name-format)

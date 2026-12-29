@@ -4,7 +4,7 @@
 
 ;; Author: Ruslan Kamashev
 ;; Version: 0.1
-;; Package-Requires: ((emacs "31.1") (tab-bar-tree-agents "0.1"))
+;; Package-Requires: ((emacs "32.1") (tab-bar-tree-agents "0.1"))
 ;; Keywords: tools
 ;; URL: https://github.com/rynffoll/emacs
 

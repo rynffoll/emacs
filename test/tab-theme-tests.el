@@ -101,7 +101,7 @@ Also drops the derived-color caches first: they outlive the mode."
         (should-not (tab-bar-theme--tab-color-face hand 2 'tabs))
         (should (eq (tab-bar-theme--tab-color-face
                      (tab-theme-tests--tab 'tab "g" '(group . "grp")) 1 'groups)
-                    (tab-bar-theme-color-from-key "grp"))))
+                    (tab-bar-theme-face-from-key "grp"))))
       (let ((tab-bar-theme-tab-colors nil))
         (tab-bar-theme--drop-pairs)
         (should-not (tab-bar-theme--tab-color-face mine 1 'tabs))
@@ -119,12 +119,12 @@ policy and the index of that tab have no effect."
                                        '(tab-bar-theme-color . tab-bar-theme-color-1))))
       (should (eq (tab-bar-theme--tab-color-face hand 4 'tabs) 'tab-bar-theme-color-1))
       (should (eq (tab-bar-theme--tab-color-face hand 4 'groups)
-                  (tab-bar-theme-color-from-key "grp")))
+                  (tab-bar-theme-face-from-key "grp")))
       (should (eq (tab-bar-theme--tab-color-face hand 9 'groups)
                   (tab-bar-theme--tab-color-face hand 4 'groups)))
       (should (eq (tab-bar-theme--tab-color-face
                    (tab-theme-tests--tab 'tab "m" '(mine . t) '(group . "other")) 4 'groups)
-                  (tab-bar-theme-color-from-key "other"))))))
+                  (tab-bar-theme-face-from-key "other"))))))
 
 (ert-deftest tab-bar-theme-test-group-color-fallback ()
   "A tab without a policy color gets the color of its group, if any."
@@ -134,7 +134,7 @@ policy and the index of that tab have no effect."
            (grouped (tab-theme-tests--tab 'tab "g" '(group . "grp")))
            (loose (tab-theme-tests--tab 'tab "l")))
       (should (eq (tab-bar-theme--tab-color-face grouped 1 'tabs)
-                  (tab-bar-theme-color-from-key "grp")))
+                  (tab-bar-theme-face-from-key "grp")))
       (should-not (tab-bar-theme--tab-color-face loose 2 'tabs))
       ;; A color the policy does name outranks the group's.
       (let ((tab-bar-theme-tab-color-face-function
@@ -299,7 +299,7 @@ group's color; the color bar leads the label."
            (a (tab-theme-tests--tab 'tab "a" '(key . "/x/")))
            (b (tab-theme-tests--tab 'tab "b")))
       (should (eq (tab-bar-theme--tab-color-face a 1 'tabs)
-                  (tab-bar-theme-color-from-key "/x/")))
+                  (tab-bar-theme-face-from-key "/x/")))
       ;; No key: the group's color, here none.
       (should-not (tab-bar-theme--tab-color-face b 2 'tabs))
       (let ((tab-bar-theme-tab-color-face-function
@@ -308,11 +308,11 @@ group's color; the color bar leads the label."
         (should (eq (tab-bar-theme--tab-color-face a 1 'tabs)
                     'tab-bar-theme-color-3))))))
 
-(ert-deftest tab-bar-theme-test-color-from-key ()
-  "`tab-bar-theme-color-from-key' hashes a string to a stable, nil-safe face."
-  (should (eq (tab-bar-theme-color-from-key "/tmp/x/")
-              (tab-bar-theme-color-from-key "/tmp/x/")))
-  (should-not (tab-bar-theme-color-from-key nil)))
+(ert-deftest tab-bar-theme-test-face-from-key ()
+  "`tab-bar-theme-face-from-key' hashes a string to a stable, nil-safe face."
+  (should (eq (tab-bar-theme-face-from-key "/tmp/x/")
+              (tab-bar-theme-face-from-key "/tmp/x/")))
+  (should-not (tab-bar-theme-face-from-key nil)))
 
 
 

@@ -4,7 +4,7 @@
 
 ;; Author: Ruslan Kamashev
 ;; Version: 0.1
-;; Package-Requires: ((emacs "30.1"))
+;; Package-Requires: ((emacs "32.1"))
 ;; Keywords: convenience, frames, windows
 ;; URL: https://github.com/rynffoll/emacs
 
@@ -119,7 +119,7 @@ A `menu-item' filter: elsewhere the key keeps its usual binding."
       (cadr (memq buffer (reverse tabs)))))
 
 (defun popbuf--tab-name-format (tab tabs)
-  "Format TAB, clicks on it selected by `popbuf-tab-line-select-tab'.
+  "Format TAB; a click on it calls `popbuf-tab-line-select-tab'.
 For `tab-line-tab-name-format-function'."
   (propertize (tab-line-tab-name-format-default tab tabs)
               'keymap popbuf-tab-line-tab-map))

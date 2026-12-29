@@ -84,6 +84,7 @@ bind a command are buttons.  Items after
 =tab-bar-tree-header-format-align-right= are aligned to the right; the
 items before them are cut short with an ellipsis to make room.
 Items provided: =tab-bar-tree-format-button=,
+=tab-bar-tree-header-format-title=,
 =tab-bar-tree-header-format-group= (the current tab's group),
 =tab-bar-tree-header-format-group-truncated= (the same, truncated as a
 tab name) and =tab-bar-tree-header-format-align-right=.

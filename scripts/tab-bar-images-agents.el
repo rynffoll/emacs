@@ -12,7 +12,7 @@
 
 (defconst tab-bar-images--agents
   '("tab-bar-tree-agents"
-    ((tab-bar-tree-agents-status-icons . working)
+    ((tab-bar-tree-agents-icon-function . working)
      "agents"
      (("●¹" working) (" ●⁴" done))
      "header: the most urgent status's icon, counts of sessions")

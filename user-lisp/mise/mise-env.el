@@ -259,7 +259,7 @@ cache the result when it finishes."
   "Return the variable name of STRING if it is ours, or nil."
   (gethash string mise-env--strings))
 
-(defun mise-env--unbound-p ()
+(defun mise-env--own-environment-p ()
   "Return non-nil if `process-environment' is the global value or ours."
   (if (local-variable-p 'process-environment)
       (and (mise-env--string-name (car process-environment))
@@ -308,7 +308,7 @@ TOP is the global value."
   "Return `process-environment' with the strings VARS added.
 Skip a variable that the caller has changed from its global value."
   (let* ((top (default-toplevel-value 'process-environment))
-         (env (or (and (mise-env--unbound-p)
+         (env (or (and (mise-env--own-environment-p)
                        (mise-env--bound-environment top))
                   process-environment)))
     (unless (eq env top)
@@ -350,7 +350,7 @@ nothing for a directory that is not in the cache."
                   (string-prefix-p " " (buffer-name))
                   ;; An interactive shell loads the variables itself.
                   (derived-mode-p 'ghostel-mode)
-                  (not (mise-env--unbound-p))
+                  (not (mise-env--own-environment-p))
                   (and cached
                        (not (gethash (mise-env--cache-key default-directory)
                                      mise-env--cache))))
@@ -402,6 +402,8 @@ nothing for a directory that is not in the cache."
     (if mise-env-mode
         (add-hook hook fn)
       (remove-hook hook fn)))
+  (unless mise-env-mode
+    (cancel-function-timers #'mise-env--ask))
   (mise-env--update-buffers))
 
 

@@ -31,6 +31,10 @@ The message is its text with the kind or progress; `done' has none."
                     ("a" :state blocked :kind permission :msg "Bash?")))
                  '(:status blocked :message "permission: Bash?"
                            :progress nil)))
+  (should (eq (plist-get (tab-bar-ghostel-tests--status
+                          '(("" :state done) ("a" :state working)))
+                         :status)
+              'working))
   (should (equal (tab-bar-ghostel-tests--status
                   '(("" :state working :progress 42 :title "Build")))
                  '(:status working :message "42% Build" :progress 42)))

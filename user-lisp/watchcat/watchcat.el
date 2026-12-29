@@ -25,11 +25,11 @@
 
 ;; `watchcat' selects a tab of its own with two windows:
 ;;
-;; - the tree of `tab-bar-tree-agents' under the yard, which shows the
+;; - the yard above the tree of `tab-bar-tree-agents'.  The yard shows the
 ;;   sessions as think tanks in the color of their tabs, posed by their
-;;   status.  The sessions of a tab or a tab group stand together, and
-;;   those of a repository have the same sprite;
-;; - the cat, an agent session in `watchcat-directory' to ask about the
+;;   status.  The sessions of a tab or a tab group stand together.  The
+;;   sessions of a repository have the same sprite;
+;; - the cat, an agent session in `watchcat-directory'.  Ask it about the
 ;;   others.  In the yard, it is a tachikoma with a halo.
 ;;
 ;; `watchcat-gallery' shows all sprites and animations.
@@ -122,8 +122,8 @@ See `watchcat-quiet-times'."
 
 ;;;###autoload
 (defun watchcat-report ()
-  "Return the state of the sessions but the cat's, as a list of plists.
-For the cat: emacsclient --eval \"(watchcat-report)\"."
+  "Return the state of all sessions except the cat's, as a list of plists.
+The cat runs: emacsclient --eval \"(watchcat-report)\"."
   (mapcar
    (lambda (row)
      (let ((session (agents-buffer-session (plist-get row :buffer)))
@@ -237,8 +237,8 @@ It is the same for all working trees of a repository."
 
 (defun watchcat--update-scenes (specs width)
   "Update `watchcat--scenes' for the actors SPECS in WIDTH pixels.
-The scale is the largest one with all actors in a row.  If there is none,
-there are more rows."
+Use the largest scale, up to `watchcat-scale', that fits all actors in
+one row.  If none fits, use scale 1 and more rows."
   (let* ((needed (watchcat-scene-min-width specs))
          (scale (max 1 (min watchcat-scale (/ width (max 1 needed)))))
          (count (ceiling (* scale needed) width))
@@ -313,8 +313,8 @@ If it has none, return that of its tab or of its folded group."
 
 (defun watchcat--animate (buffer)
   "Call `watchcat--step-function' in BUFFER for a frame of its animation.
-Without the focus, only wait for it.  Without a window, stop:
-`watchcat--start' continues."
+Without the focus, skip the frame.  Without a window, stop the timer;
+`watchcat--start' starts it again."
   (when (buffer-live-p buffer)
     (with-current-buffer buffer
       (setq watchcat--timer nil)

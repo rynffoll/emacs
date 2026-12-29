@@ -38,10 +38,10 @@
 
 
 (defcustom tab-bar-status-system-taskbar-badge-alist
-  '((working "⚪" "⚫")
-    (blocked "🟡")
-    (done    "🟢")
+  '((blocked "🟡")
     (error   "🔴")
+    (working "⚪" "⚫")
+    (done    "🟢")
     (flag    "🚩"))
   "Alist of statuses (STATUS EMOJI [DIMMED-EMOJI]) for the taskbar badge.
 The badge has no faces, so EMOJI tells the statuses apart.  DIMMED-EMOJI
@@ -80,12 +80,12 @@ This is for use in `tab-bar-status-change-hook'."
 
 ;;;###autoload
 (define-minor-mode tab-bar-status-system-taskbar-mode
-  "Toggle display of tab statuses and progress in the system taskbar.
-The summary of all tabs is displayed in the taskbar badge, with the
-emoji of `tab-bar-status-system-taskbar-badge-alist'.  The mean progress
-of all buffers is displayed in the taskbar progress indicator.
+  "Toggle tab statuses and progress in the system taskbar.
+The badge shows the summary of all tabs, with the emoji of
+`tab-bar-status-system-taskbar-badge-alist'.  The progress indicator
+shows the mean progress of all buffers.
 
-This mode has no effect unless `system-taskbar-mode' is enabled."
+Without `system-taskbar-mode', this mode has no effect."
   :global t
   :group 'tab-bar-status
   (if tab-bar-status-system-taskbar-mode

@@ -5,7 +5,7 @@
 
 ;; Author: Ruslan Kamashev
 ;; Version: 0.1
-;; Package-Requires: ((emacs "30.1"))
+;; Package-Requires: ((emacs "32.1"))
 ;; Keywords: faces, frames
 ;; URL: https://github.com/rynffoll/emacs
 
@@ -29,7 +29,6 @@
 ;;; Code:
 
 (require 'tab-bar)
-(require 'subr-x)                       ; `string-pad'
 
 
 
@@ -80,7 +79,7 @@ Example: ((\"Work\" . modus-vivendi) (\"Play\" . catppuccin-latte))."
      (per-tab-group-theme--current-group) theme)))
 
 (defun per-tab-group-theme--apply-for-group (&optional _frame _tab)
-  "Apply appropriate theme for current tab group."
+  "Load the theme of the current tab group if the mode is on."
   (when per-tab-group-theme-mode
     (let* ((current-group (per-tab-group-theme--current-group))
            (target-theme (per-tab-group-theme--get-group-theme current-group))
@@ -100,7 +99,7 @@ Example: ((\"Work\" . modus-vivendi) (\"Play\" . catppuccin-latte))."
 ;;;###autoload
 (defun per-tab-group-theme-reset (group)
   "Reset theme mapping for GROUP and apply default theme.
-When called interactively, uses current group."
+Interactively, GROUP is the current tab group."
   (interactive (list (per-tab-group-theme--current-group)))
   (when group
     (setq per-tab-group-theme-alist

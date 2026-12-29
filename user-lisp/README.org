@@ -23,3 +23,6 @@ Personal Emacs packages.
 - [[file:ghostel-x/][ghostel-x]] — Notifications, taskbar alerts and an Escape command for Ghostel
 - [[file:popbuf/][popbuf]] — Toggle any buffer in a popup frame or side window, with tabs
 - [[file:package-report/][package-report]] — Installed packages × archives report
+- [[file:ai-buffer/][ai-buffer]] — Buffers made by an AI agent
+- [[file:blinker/][blinker]] — Blink text on one timer
+- [[file:mise/][mise]] — Support for mise

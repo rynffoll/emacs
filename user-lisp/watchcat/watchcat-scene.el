@@ -42,19 +42,16 @@
 
 (cl-defstruct (watchcat-scene-actor (:constructor watchcat-scene--make-actor))
   "An actor, a sprite in a scene."
-  id sprite status colors home grouped x target pause mirrored wake clock
+  id sprite status colors home grouped x target (pause 0) mirrored wake clock
   task task-data (cable 0) halo)
 
 
 ;;; Motions
 
 (defconst watchcat-scene--poses
-  (vconcat
-   ;; It blinks.
-   [(13 . t) (13) (13) (13) (13) (13 . t) (13 . t) (13) (13) (13)
-    (13) (13) (13) (13) (13)]
-   ;; It rises, slowly at both ends, and a bit too high.
-   [(13) (12) (11) (9) (7) (5) (3) (2) (1) (0) (0) (-1) (-1) (-1) (0) (0) (0)])
+  [(13 . t) (13) (13) (13) (13) (13 . t) (13 . t) (13) (13) (13)
+   (13) (13) (13) (13) (13)
+   (13) (12) (11) (9) (7) (5) (3) (2) (1) (0) (0) (-1) (-1) (-1) (0) (0) (0)]
   "Poses from asleep to awake, a frame each, as (SINK . CLOSED).
 SINK is how many pixels the head is lower.  CLOSED is non-nil if the eyes
 are closed.")
@@ -79,7 +76,6 @@ that it stays in place while the body passes over it.")
 (defconst watchcat-scene--motions
   `((blocked . ,(vconcat [1 2 3 3 2 0 -2 -4 -5 -6 -6 -5 -4 -2 0 2 2 1]
                          (make-vector 18 0)))
-    ;; It shakes, gives way with a jolt, and gets up again.
     (error . [0 0 1 1 0 0 1 1 0 0 1 1 2 4 7 9 8 8 9 9 9 9 9 7
               9 9 9 8 7 6 5 4 3 2 1 0]))
   "Alist of (STATUS . SINKS), the motions that repeat.
@@ -214,7 +210,7 @@ known :id keeps its pose and clock, and its task until its status changes."
                   (home (max 0 (min limit home)))
                   (actor (or (cl-find id old :key #'watchcat-scene-actor-id)
                              (watchcat-scene--make-actor
-                              :id id :x home :target home :pause 0
+                              :id id
                               :clock (watchcat-scene--random-clock)
                               :wake (if (eq status 'idle) 0 watchcat-scene--awake)))))
              (unless (eq status (watchcat-scene-actor-status actor))
@@ -795,7 +791,6 @@ Only the last SHOWN rows are there."
          (first (- (length rows) shown)))
     (cl-loop
      for row in (nthcdr first rows) for j from first
-     ;; A line of light moves over it.
      for lit = (or (= j first) (= (mod (- j (/ frame 2)) 14) 0))
      do (cl-loop for char across row for i from 0
                  unless (eq char ?.)
@@ -917,7 +912,6 @@ In FRAME, pulses go there and back on it."
        scene (if (evenp frame) '("..X.." ".XEX." "XEEEX" ".XEX." "..X..")
                '("X...X" ".XEX." ".EEE." ".XEX." "X...X"))
        (funcall column 4 5) top '((?X . #xff6ab0f3) (?E . #xffe8f6ff)))
-      ;; Sparks fly up and fall.
       (dotimes (k 6)
         (let* ((age (mod (+ frame (* 3 k)) 12))
                (noise (watchcat-scene--noise k (/ (+ frame (* 3 k)) 12)))

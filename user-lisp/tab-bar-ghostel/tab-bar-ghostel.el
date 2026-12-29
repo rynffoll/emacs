@@ -4,7 +4,7 @@
 
 ;; Author: Ruslan Kamashev
 ;; Version: 0.1
-;; Package-Requires: ((emacs "31.1") (ghostel "0.60") (tab-bar-status "0.1"))
+;; Package-Requires: ((emacs "32.1") (ghostel "0.60") (tab-bar-status "0.1"))
 ;; Keywords: convenience, processes
 ;; URL: https://github.com/rynffoll/emacs
 
@@ -26,7 +26,7 @@
 ;; A backend of `tab-bar-status' for ghostel terminals: the status a
 ;; program reports, e.g. an agent working, blocked on a prompt or done,
 ;; shows on the terminal's tab.  The status is that of the terminal's
-;; most urgent record, see `tab-bar-ghostel-statuses'; its message is
+;; most urgent record, see `tab-bar-status-alist'; its message is
 ;; the record's text with the kind or progress.  Ghostel acknowledges
 ;; records by itself, see `ghostel-status-auto-acknowledge'.
 
@@ -41,11 +41,6 @@
   "Terminal status on tab-bar tabs."
   :group 'tab-bar
   :prefix "tab-bar-ghostel-")
-
-(defcustom tab-bar-ghostel-statuses '(blocked error done working)
-  "Statuses of terminal records shown on tabs, most urgent first."
-  :type '(repeat symbol)
-  :group 'tab-bar-ghostel)
 
 
 (defun tab-bar-ghostel--message (record)
@@ -64,15 +59,15 @@ status itself shows as the indicator."
 ;;;###autoload
 (defun tab-bar-ghostel-status (buffer)
   "Return the status of terminal BUFFER for `tab-bar-status-functions'.
-The status is that of the most urgent record.  A `done' record has no
-message."
+The status is that of the most urgent record, in the order of
+`tab-bar-status-alist'.  A `done' record has no message."
   (when-let* ((records (buffer-local-value 'ghostel-program-status buffer))
               (entry (seq-some
-                      (lambda (status)
+                      (pcase-lambda (`(,status . ,_))
                         (seq-find (lambda (entry)
                                     (eq (plist-get (cdr entry) :state) status))
                                   records))
-                      tab-bar-ghostel-statuses)))
+                      tab-bar-status-alist)))
     (pcase-let (((and record (map :state :progress)) (cdr entry)))
       (list :status state
             :message (and (not (eq state 'done))

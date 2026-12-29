@@ -4,7 +4,7 @@
 
 ;; Author: Ruslan Kamashev
 ;; Version: 0.1
-;; Package-Requires: ((emacs "31.1"))
+;; Package-Requires: ((emacs "32.1"))
 ;; Keywords: faces
 ;; URL: https://github.com/rynffoll/emacs
 
@@ -39,20 +39,9 @@
   :group 'tab-bar
   :prefix "tab-bar-theme-")
 
-;; Rotation colors inherit from font-lock faces, not `outline-N':
-;; font-lock is preloaded, while outline.el is loaded on demand, so
-;; `outline-N' may have no foreground yet.
-;;
-;; These faces have a color of their own in nearly every theme; the
-;; other font-lock faces inherit from them or use the default
-;; foreground.  The order keeps neighbours far apart, since the row is
-;; read left to right and wraps.  Most themes have fewer distinguishable
-;; font-lock colors than slots, so the last slots reduce collisions
-;; rather than add colors.
-;;
-;; One face per slot: the non-current variant is the same color dimmed,
-;; derived in `tab-bar-theme--face-pair'.  `tab-bar-theme-tab-color'
-;; gives a tab's color to other packages, e.g. `tab-bar-color-bar'.
+;; Font-lock faces, not `outline-N': outline.el is loaded on demand.  Use
+;; only faces with their own color in most themes.  The order keeps
+;; neighbors far apart.
 
 (defface tab-bar-theme-color-1
   '((t (:inherit font-lock-string-face)))
@@ -187,11 +176,6 @@ project without groups), t both, and nil neither."
                  (const :tag "Neither" nil))
   :group 'tab-bar-theme)
 
-(defun tab-bar-theme--tab-colors-p (what)
-  "Return non-nil when WHAT, `tabs' or `groups', is to be colored."
-  (or (eq tab-bar-theme-tab-colors t)
-      (eq tab-bar-theme-tab-colors what)))
-
 (defcustom tab-bar-theme-color-faces
   '( tab-bar-theme-color-1  tab-bar-theme-color-2
      tab-bar-theme-color-3  tab-bar-theme-color-4
@@ -226,7 +210,7 @@ color tabs by a key, such as a directory, use
 
 (defcustom tab-bar-theme-tab-color-key-function nil
   "Function returning the key to color a tab by, or nil.
-Called with one argument, TAB.  `tab-bar-theme-color-from-key' maps the
+Called with one argument, TAB.  `tab-bar-theme-face-from-key' maps the
 key, e.g. a project directory, to a face.  Used if
 `tab-bar-theme-tab-color-face-function' is nil, instead of coloring by
 position."
@@ -260,14 +244,11 @@ the tab color.  A string or a face is used as is.  See
 
 (defcustom tab-bar-theme-separator " "
   "Space between the elements of `tab-bar-format'.
-A string is used as is.  A number is a width in pixels, finer than whole
-characters.  Terminal frames always get one space, since they cannot
-draw part of a cell; that fallback and pixel widths are what this adds
-over a propertized string in `tab-bar-format'.
+A string is used as is.  A number is a width in pixels; a terminal frame
+gets one space instead.
 
-This is not the variable `tab-bar-separator', which precedes every tab.
-All tabs come from one format element, so the space between tabs is that
-variable or `tab-bar-theme-tab-name-padding'."
+This does not set the space between tabs: set the variable
+`tab-bar-separator' or `tab-bar-theme-tab-name-padding' for that."
   :type '(choice (string :tag "String")
                  (integer :tag "Pixels"))
   :group 'tab-bar-theme)
@@ -306,20 +287,15 @@ all parts."
 
 ;;;###autoload
 (defun tab-bar-theme-separator ()
-  "Return `tab-bar-theme-separator' as a string for `tab-bar-format'.
-Like the function `tab-bar-separator', it shares its name with a
-variable."
-  (pcase tab-bar-theme-separator
-    ((and (pred numberp) px)
-     ;; A width spec in the format can leave the whole row unpainted on
-     ;; a terminal (reported by modern-tab, Emacs 30.2 under tmux).
-     (if (display-graphic-p)
-         (propertize " " 'display `(space :width (,px)))
-       " "))
-    ((and (pred stringp) str) str)
-    (_ " ")))
+  "Return `tab-bar-theme-separator' as a string for `tab-bar-format'."
+  (cond
+   ((stringp tab-bar-theme-separator) tab-bar-theme-separator)
+   ;; A width spec in the format can leave the whole row unpainted on a
+   ;; terminal (reported by modern-tab, Emacs 30.2 under tmux).
+   ((and (numberp tab-bar-theme-separator) (display-graphic-p))
+    (propertize " " 'display `(space :width (,tab-bar-theme-separator))))
+   (t " ")))
 
-;; Defined by the mode at the end of this file.
 (defvar tab-bar-theme-mode)
 
 ;;;###autoload
@@ -374,7 +350,6 @@ A group is open if CURRENT-P or `tab-bar-show-inactive-group-tabs'."
   "Add the color and face of TAB's group under group label NAME.
 Appended, so faces already in NAME, e.g. a mark's, take precedence."
   (let ((name (copy-sequence name))
-        ;; (:foreground COLOR), or nil for an uncolored group.
         (spec (tab-bar-theme--tab-label-spec tab current-p i 'groups)))
     (when spec
       (add-face-text-property 0 (length name) spec t name))
@@ -384,12 +359,7 @@ Appended, so faces already in NAME, e.g. a mark's, take precedence."
      t name)
     name))
 
-(defun tab-bar-theme--color-from-tab (tab)
-  "Return the face set on TAB by \\[tab-bar-theme-set-tab-color], or nil.
-Stored as a tab parameter, so it lives as long as the tab."
-  (alist-get 'tab-bar-theme-color tab))
-
-(defun tab-bar-theme-color-from-key (key)
+(defun tab-bar-theme-face-from-key (key)
   "Return the face for KEY, a string, or nil if KEY is nil.
 The face depends only on KEY and `tab-bar-theme-color-faces', so a key
 keeps its color across sessions.  Two keys can get the same face."
@@ -406,21 +376,20 @@ axis being drawn.  For tabs, the precedence is: the face set by hand,
 then `tab-bar-theme-tab-color-face-function', the key function or the
 position, then the color of TAB's group.  Groups use only their name's
 color."
-  (and (tab-bar-theme--tab-colors-p what)
+  (and (memq tab-bar-theme-tab-colors (list t what))
        (or (and (eq what 'tabs)
-                (or (tab-bar-theme--color-from-tab tab)
+                (or (alist-get 'tab-bar-theme-color tab)
                     (cond
                      (tab-bar-theme-tab-color-face-function
                       (funcall tab-bar-theme-tab-color-face-function tab))
                      (tab-bar-theme-tab-color-key-function
-                      (tab-bar-theme-color-from-key
+                      (tab-bar-theme-face-from-key
                        (funcall tab-bar-theme-tab-color-key-function tab)))
                      (t (tab-bar-theme--at-slot
                          tab-bar-theme-color-faces (or i 1))))))
-           ;; Groups, and tabs nothing above names, take the group's color.
-           ;; By name, not I: I is the index of the group's first tab and
-           ;; changes when a tab is opened to its left.
-           (tab-bar-theme-color-from-key
+           ;; By name, not I: I is the index of the group's first tab, which
+           ;; changes when a tab opens to its left.
+           (tab-bar-theme-face-from-key
             (funcall tab-bar-tab-group-function tab)))))
 
 (defun tab-bar-theme--tab-face (tab)
@@ -522,8 +491,7 @@ takes the default foreground.  For example, for
 (defun tab-bar-theme--shift-color (color fraction)
   "Shift the lightness of COLOR by FRACTION, keeping its hue.
 Positive moves toward the default background, darker on a dark frame
-and lighter on a light one; negative moves away from it.  The sign thus
-means the same on light and dark themes."
+and lighter on a light one; negative moves away from it."
   ;; Not a color, see `tab-bar-theme--blend-color': return it unshifted.
   (if (not (color-name-to-rgb color))
       color
@@ -558,9 +526,8 @@ A number is the fraction of the way from BG toward FULL; a string is a
 color used as is; a face gives its color per
 `tab-bar-theme--face-fg-or-bg'.  Return FULL for anything else, or when
 there is nothing to mix."
-  ;; `stringp' before `facep': `facep' accepts a face name as a string,
-  ;; and `face-attribute' then signals, e.g. for "shadow", which would
-  ;; break `load-theme' via `tab-bar-theme--apply'.
+  ;; `stringp' before `facep': else `face-attribute' signals an error for a
+  ;; name string such as "shadow", and breaks `load-theme'.
   (or (pcase spec
         ((pred numberp) (tab-bar-theme--blend-color bg full spec))
         ((pred stringp) spec)
@@ -613,13 +580,11 @@ used as is, and nil returns COLOR."
                         (list :height tab-bar-theme-height))))
          (dim `(,@common :background ,bg-tab-inactive
                          :foreground ,fg-inactive)))
-    ;; Override specs, not `custom-set-faces': the values derive from
-    ;; the current theme, do not belong in a custom file, and
-    ;; `tab-bar-theme--drop-faces' can drop them.
+    ;; Override specs, not `custom-set-faces': the values depend on the
+    ;; theme and must not go to `custom-file'.
     ;;
-    ;; Every attribute is set on every face and none inherits another,
-    ;; so the theme's inheritance between these faces cannot form a
-    ;; cycle with the overrides.
+    ;; Set every attribute and inherit none, so that the theme's inheritance
+    ;; cannot make a cycle with the overrides.
     (dolist (face '(tab-bar-tab-inactive tab-bar-tab-ungrouped))
       (tab-bar-theme--set-face face `((t (,@dim)))))
     (pcase-dolist (`(,face ,spec)

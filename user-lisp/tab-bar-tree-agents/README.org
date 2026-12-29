@@ -42,5 +42,9 @@ Without them, a session shows only its name, status and message.
   (setq tab-bar-tree-agents-tab-color-function #'tab-bar-theme-tab-color))
 #+end_src
 
+=tab-bar-tree-agents-icon-function= returns the icon in the header line for
+the most urgent status.  For icons of =nerd-icons=, set it to
+=tab-bar-tree-agents-nerd-icons=.
+
 =tab-bar-tree-agents= shows the buffer; =tab-bar-tree-agents-render=
 returns it, for display elsewhere, e.g. in a child frame.

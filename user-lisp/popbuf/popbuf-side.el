@@ -4,7 +4,7 @@
 
 ;; Author: Ruslan Kamashev
 ;; Version: 0.1
-;; Package-Requires: ((emacs "30.1"))
+;; Package-Requires: ((emacs "32.1"))
 ;; Keywords: convenience, windows
 ;; URL: https://github.com/rynffoll/emacs
 
@@ -65,7 +65,7 @@ called inside `save-window-excursion'."
     (window-parameters (tab-line-format . popbuf-tab-line-format)))
   "Action alist for `display-buffer-in-side-window', applied on every showing.
 The default slot is -1, not 0: transient menus use the bottom slot 0.
-`window-parameters' entries merge, an earlier entry's parameter winning."
+`window-parameters' entries merge; an earlier one wins."
   :type '(alist :key-type symbol :value-type sexp))
 
 (defcustom popbuf-side-mode-line-pin "⬓"
@@ -154,14 +154,31 @@ Return the panel's window.  PARAMETERS override `popbuf-side-display-alist'."
 A `display-buffer' action function."
   (popbuf-side--show buffer))
 
+(defun popbuf-side--buffer-to-show (key)
+  "Return the buffer that `popbuf-side' shows for KEY without a spec."
+  (let ((tabs (popbuf-side--key-buffers key)))
+    (if-let* (((not (seq-some (lambda (tab)
+                                (buffer-local-value 'popbuf-side--default tab))
+                              tabs)))
+              (default (popbuf--resolve popbuf-side-default-buffer)))
+        (prog1 default
+          (with-current-buffer default
+            (setq popbuf-side--default t)))
+      ;; All shown, so all have a display time.
+      (car (sort tabs
+                 :key (lambda (tab)
+                        (float-time
+                         (buffer-local-value 'buffer-display-time tab)))
+                 :reverse t)))))
+
 ;;;###autoload
 (defun popbuf-side (&optional spec parameters)
   "Toggle the panel, or with SPEC, the panel showing SPEC.
 SPEC is a buffer, a buffer name, or a function returning one; a function
-is called inside `save-window-excursion'.  Without SPEC, hide the panel,
-or show `popbuf-side-default-buffer' if not among its tabs under the
-current key, else the last shown of them.  Return the buffer if shown,
-nil if hidden.
+is called inside `save-window-excursion'.  Without SPEC, hide the panel
+if it is shown.  Else show `popbuf-side-default-buffer' if no tab of the
+current key comes from it, else the tab shown last.
+Return the buffer if shown, nil if hidden.
 
 PARAMETERS override `popbuf-side-display-alist' for this call."
   (interactive)
@@ -173,32 +190,17 @@ PARAMETERS override `popbuf-side-display-alist' for this call."
       nil)
      (t
       (unless spec
-        (let ((tabs (popbuf-side--key-buffers (popbuf--key))))
-          (setq buffer
-                (or (unless (seq-some (lambda (tab)
-                                        (buffer-local-value 'popbuf-side--default tab))
-                                      tabs)
-                      (when-let* ((default (popbuf--resolve
-                                            popbuf-side-default-buffer)))
-                        (with-current-buffer default
-                          (setq popbuf-side--default t))
-                        default))
-                    ;; All shown, so all have a display time.
-                    (car (sort tabs
-                               :key (lambda (tab)
-                                      (float-time (buffer-local-value
-                                                   'buffer-display-time tab)))
-                               :reverse t))))))
+        (setq buffer (popbuf-side--buffer-to-show (popbuf--key))))
       (unless (buffer-live-p buffer)
-        (user-error "popbuf-side: spec yielded no buffer"))
+        (user-error "popbuf-side: the spec gives no buffer"))
       (select-window (popbuf-side--show buffer parameters))
       buffer))))
 
 ;;;###autoload
 (defun popbuf-side-pin ()
-  "Pin the current buffer as a panel tab under its key.
-Called in a pinned buffer, unpin it and drop it from the tabs; if the
-panel shows it, show a neighbor tab, or hide the panel without one."
+  "Pin or unpin the current buffer as a panel tab under its key.
+Unpinning removes the tab.  If the panel shows it, the panel shows a
+neighbor tab, or hides if there is none."
   (interactive)
   (let ((buffer (current-buffer)))
     (if popbuf-side--pinned

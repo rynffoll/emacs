@@ -4,7 +4,7 @@
 
 ;; Author: Ruslan Kamashev
 ;; Version: 0.1
-;; Package-Requires: ((emacs "31.1") (magit "4.0"))
+;; Package-Requires: ((emacs "32.1") (magit "4.0"))
 ;; Keywords: convenience, frames, vc
 ;; URL: https://github.com/rynffoll/emacs
 

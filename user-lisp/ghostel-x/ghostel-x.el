@@ -4,7 +4,7 @@
 
 ;; Author: Ruslan Kamashev
 ;; Version: 0.1
-;; Package-Requires: ((emacs "31.1") (tab-bar-project "0.1") (ghostel "0.69") (tab-bar-status "0.1"))
+;; Package-Requires: ((emacs "32.1") (tab-bar-project "0.1") (ghostel "0.69") (tab-bar-status "0.1"))
 ;; Keywords: convenience, processes
 ;; URL: https://github.com/rynffoll/emacs
 

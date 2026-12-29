@@ -55,7 +55,7 @@ far, TAB, I and CURRENT-P:
   =tab-bar-tab-name-format-functions=, ahead of the face formatter
 - =tab-bar-theme-separator= — a =tab-bar-format= item, the space between
   elements
-- =tab-bar-theme-color-from-key= — the palette face of a key
+- =tab-bar-theme-face-from-key= — the palette face of a key
 - =tab-bar-theme-tab-color= — a tab's color, e.g. for
   =tab-bar-color-bar-color-function=
 

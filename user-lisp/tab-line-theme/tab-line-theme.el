@@ -4,7 +4,7 @@
 
 ;; Author: Ruslan Kamashev
 ;; Version: 0.1
-;; Package-Requires: ((emacs "30.1"))
+;; Package-Requires: ((emacs "32.1"))
 ;; Keywords: faces
 ;; URL: https://github.com/rynffoll/emacs
 
@@ -99,11 +99,8 @@ When nil, height is not set."
                          :foreground ,fg-inactive)))
     ;; Override specs, not `custom-set-faces': the values depend on the
     ;; theme and must not go to `custom-file'.
-    ;;
-    ;; Set every attribute on every face and let none inherit another.  In
-    ;; doric-themes `tab-line-tab' inherits `tab-line-tab-current': an
-    ;; override with the opposite :inherit makes a cycle, and `load-theme'
-    ;; signals an error.
+    ;; Set every attribute and inherit none: else doric-themes gets an
+    ;; :inherit cycle, and `load-theme' signals an error.
     (dolist (face '(tab-line tab-line-tab tab-line-tab-inactive))
       (tab-line-theme--set-face face `((t (,@dim :box ,box-inactive)))))
     (pcase-dolist (`(,face ,spec)
@@ -124,7 +121,7 @@ When nil, height is not set."
 
 ;;;###autoload
 (define-minor-mode tab-line-theme-mode
-  "Toggle `tab-line-theme-mode'."
+  "Toggle tab line faces and padding that follow the current theme."
   :global t :group 'tab-line-theme
   (cond
    (tab-line-theme-mode

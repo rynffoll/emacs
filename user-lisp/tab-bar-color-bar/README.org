@@ -38,7 +38,7 @@ header line, the same height.
   the group face
 - =tab-bar-color-bar-separator= — a =tab-bar-format= item after
   =tab-bar-format-tabs-groups=, closing the tab list
-- =tab-bar-color-bar-strut= — an empty string as tall as the bar
+- =tab-bar-color-bar-strut= — a zero-width string as tall as the bar
 - =tab-bar-color-bar-build= — a bar in a given color
 
 * Configuration

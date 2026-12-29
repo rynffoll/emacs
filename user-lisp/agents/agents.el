@@ -4,7 +4,7 @@
 
 ;; Author: Ruslan Kamashev
 ;; Version: 0.1
-;; Package-Requires: ((emacs "31.1"))
+;; Package-Requires: ((emacs "32.1"))
 ;; Keywords: tools, processes
 ;; URL: https://github.com/rynffoll/emacs
 
@@ -148,7 +148,7 @@ For a command of `agents-menu', use the directory of the menu."
   "Return the sessions running in DIRECTORY, recently used first."
   (seq-filter (lambda (session)
                 (equal (agents-session-directory session) directory))
-              (seq-keep #'agents-buffer-session (buffer-list))))
+              (agents-sessions)))
 
 (defun agents-sessions (&optional project)
   "Return the sessions, recently used first.

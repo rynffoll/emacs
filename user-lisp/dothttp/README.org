@@ -3,7 +3,8 @@
 
 JetBrains-style HTTP/gRPC client for Emacs.
 
-Edit =.http= files with syntax highlighting, send requests via =curl=, call gRPC services via =grpcurl=, process responses with =jq=.
+Edit =.http= files with syntax highlighting, send requests via =curl=,
+call gRPC services via =grpcurl=, process responses with =jq=.
 
 * Specification
 
@@ -36,7 +37,7 @@ Based on JetBrains HTTP Client format:
 
 * Prerequisites
 
-- Emacs 30+ (=project.el=, =json-ts-mode=)
+- Emacs 32.1+ (=project.el=, =json-ts-mode=)
 - =curl= --- HTTP requests
 - =jq= --- response filtering
 - =grpcurl= --- gRPC requests
@@ -46,7 +47,7 @@ Only =curl= is required. The rest are optional.
 
 * Installation
 
-Clone or copy =dothttp.el= to your load path, then:
+Clone or copy the =dothttp= directory to your load path, then:
 
 #+begin_src emacs-lisp
 (use-package dothttp

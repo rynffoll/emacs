@@ -53,7 +53,7 @@
        (c "/work/a/" '(:status blocked :message "permission: Bash?")))
     (let ((tab (tab-bar-status-tests--tab 'tab "a" "/work/a/")))
       (should (equal (tab-bar-status-tab-messages tab 1)
-                     '("Reading" "permission: Bash?")))
+                     '("permission: Bash?" "Reading")))
       (should-not (tab-bar-status-tab-messages
                    (tab-bar-status-tests--tab 'tab "b" "/work/b/") 1)))))
 
@@ -74,7 +74,7 @@ An unknown status shows nothing."
                      "a ● ● ● ⚑"))
       (should (eq (get-text-property 2 'face (tab-bar-status-tab-name-format
                                               "a" tab 1))
-                  'shadow))
+                  'warning))
       (should (equal (tab-bar-status-tab-name-format "b" other 1) "b")))))
 
 (ert-deftest tab-bar-status-test-summary ()

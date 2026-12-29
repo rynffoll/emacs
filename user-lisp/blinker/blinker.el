@@ -4,7 +4,7 @@
 
 ;; Author: Ruslan Kamashev
 ;; Version: 0.1
-;; Package-Requires: ((emacs "31.1"))
+;; Package-Requires: ((emacs "32.1"))
 ;; Keywords: convenience, faces
 ;; URL: https://github.com/rynffoll/emacs
 
@@ -135,9 +135,9 @@ needs to undo it: the face added, or `hidden'."
 DIMMED is what it returned."
   (if (eq dimmed 'hidden)
       (put-text-property start end 'display nil)
-    (let ((face (get-text-property start 'face)))
-      (put-text-property start end 'face
-                         (and (not (eq face dimmed)) (remq dimmed face))))))
+    (alter-text-property start end 'face
+                         (lambda (face)
+                           (and (not (eq face dimmed)) (remq dimmed face))))))
 
 ;;;###autoload
 (defun blinker-string (string)
@@ -175,19 +175,12 @@ buffers of visible windows."
                      (put-text-property start end 'blinker t))))))))))
 
 
-(defvar blinker--dimmed-buffers nil
-  "Buffers dimmed by a blink and not restored since.")
-
 (defun blinker--update-windows ()
   "Dim or restore the blinking text of the buffers of visible windows."
   ;; PERF: Update only visible buffers.
-  (let ((buffers (seq-uniq (mapcar #'window-buffer
-                                   (window-list-1 nil 'nomini 'visible)))))
-    (mapc #'blinker-update-buffer buffers)
-    (setq blinker--dimmed-buffers
-          (if blinker--dimmed
-              (seq-union blinker--dimmed-buffers buffers)
-            (seq-difference blinker--dimmed-buffers buffers)))))
+  (mapc #'blinker-update-buffer
+        (seq-uniq (mapcar #'window-buffer
+                          (window-list-1 nil 'nomini 'visible)))))
 
 (defun blinker--run ()
   "Call `blinker--functions' and drop those that return nil.
@@ -209,10 +202,8 @@ Return the rest."
     (setq blinker--timer nil))
   (when blinker--dimmed
     (setq blinker--dimmed nil)
-    ;; Also restore buffers hidden since: else they stay dimmed.
-    (mapc #'blinker-update-buffer
-          (seq-filter #'buffer-live-p blinker--dimmed-buffers))
-    (setq blinker--dimmed-buffers nil)
+    ;; All buffers: a dimmed one can be hidden now.
+    (mapc #'blinker-update-buffer (buffer-list))
     (blinker--run))
   (unless blinker--functions
     (remove-function after-focus-change-function #'blinker--focus-change)))

@@ -2,7 +2,7 @@
 
 ;; Author: Ruslan Kamashev
 ;; Version: 0.1
-;; Package-Requires: ((emacs "31.1"))
+;; Package-Requires: ((emacs "32.1"))
 ;; Keywords: tools
 ;; URL: https://github.com/rynffoll/emacs
 
@@ -11,7 +11,7 @@
 ;; `M-x package-report' shows each installed package across the configured
 ;; archives: the install target, the pin, the available upgrades and the
 ;; lag of the latest tag.  It writes the data of `package-report-data', as
-;; JSON, into the sibling `template.html' and opens the result.
+;; JSON, into a copy of `template.html' and opens that copy.
 
 ;;; Code:
 
@@ -44,7 +44,6 @@
          (warn   (package-report--color 'warning :foreground "#c67a10"))
          (pick   (package-report--color 'font-lock-function-name-face :foreground "#2f6fda"))
          (base-rgb (color-name-to-rgb base))
-         ;; blend COLOR over the background: RATIO of COLOR, (1-RATIO) of base
          (bl (lambda (color ratio)
                (apply #'color-rgb-to-hex
                       (append (color-blend (color-name-to-rgb color) base-rgb ratio)
@@ -61,13 +60,13 @@
   --sans: system-ui, sans-serif;
   color-scheme: %s;
 }"
-     base (funcall bl ink 0.07)          ; --bg (theme bg), --panel (raised card)
-     ink (funcall bl ink 0.62) (funcall bl ink 0.42)   ; ink / soft / faint
-     (funcall bl ink 0.14) (funcall bl ink 0.24)       ; line / line-strong
-     accent (funcall bl accent 0.14)                   ; accent / soft
-     warn (funcall bl warn 0.16)                        ; warn / soft
-     (funcall bl pick 0.16)                            ; pick-soft
-     (if (color-dark-p base-rgb) "dark" "light"))))    ; color-scheme (native controls)
+     base (funcall bl ink 0.07)
+     ink (funcall bl ink 0.62) (funcall bl ink 0.42)
+     (funcall bl ink 0.14) (funcall bl ink 0.24)
+     accent (funcall bl accent 0.14)
+     warn (funcall bl warn 0.16)
+     (funcall bl pick 0.16)
+     (if (color-dark-p base-rgb) "dark" "light"))))
 
 ;;; Tag lag
 
@@ -233,6 +232,64 @@ Return nil if URL is empty or git fails."
 
 ;;; Data collection
 
+(defun package-report--installed (name cols upgradeable)
+  "Return the report alist of installed package NAME.
+COLS are the archives, and UPGRADEABLE the packages with an upgrade."
+  (let* ((desc (package-get-descriptor name 'installed))
+         (vc-p (package-vc-p desc))
+         (descs (cdr (assq name package-archive-contents)))
+         ;; Sorted by (priority . version): package.el installs the first.
+         (pick (car descs))
+         (url (or (alist-get :url (and pick (package-desc-extras pick)))
+                  (alist-get :url (package-desc-extras desc))
+                  ""))
+         (pin (or (alist-get name package-pinned-packages) ""))
+         (commit (and pick (alist-get :commit (package-desc-extras pick))))
+         (taglag (if vc-p
+                     (package-report--vc-tag-lag desc)
+                   (package-report--archive-tag-lag name url commit)))
+         ;; `descs' is sorted: the first one of an archive is its latest.
+         (ver (seq-keep
+               (lambda (arch)
+                 (when-let* ((d (seq-find
+                                 (lambda (d)
+                                   (equal (package-desc-archive d) arch))
+                                 descs)))
+                   (cons (intern arch)
+                         (package-version-join (package-desc-version d)))))
+               cols)))
+    `((name . ,(symbol-name name))
+      (kind . ,(if vc-p "vc" "archive"))
+      (installed . ,(package-version-join (package-desc-version desc)))
+      (pick . ,(if pick (package-desc-archive pick) ""))
+      (url . ,url)
+      (pin . ,pin)
+      (outdated . ,(if (memq name upgradeable) t :false))
+      ;; empty ver/taglag (nil) serializes as {}
+      (ver . ,ver)
+      (taglag . ,taglag))))
+
+(defun package-report--local (dir)
+  "Return the report alist of the local package in DIR, or nil."
+  (when-let* (((file-directory-p dir))
+              (els (directory-files dir nil "\\.el\\'")))
+    (let* ((name (file-name-nondirectory dir))
+           (main (expand-file-name
+                  (car (or (member (concat name ".el") els) els))
+                  dir))
+           (version (with-temp-buffer
+                      (insert-file-contents main)
+                      (or (lm-package-version) ""))))
+      `((name . ,name)
+        (kind . "local")
+        (installed . ,version)
+        (pick . "")
+        (url . "")
+        (pin . "")
+        (outdated . :false)
+        (ver . ())
+        (taglag . ())))))
+
 (defun package-report-data ()
   "Return the report data, an alist for `json-serialize'.
 `cols' are the archives and `packages' the packages.
@@ -241,74 +298,17 @@ or \"local\"; `pick' is the archive that package.el installs from; `ver'
 is an alist of archives and versions.  The packages of
 `user-lisp-directory' are local and come last."
   (let* ((cols (mapcar #'car package-archives))
-         ;; Canonical "an upgrade is available" set — the same one
-         ;; `package-upgrade-all' acts on; excludes vc and built-ins.
-         (upgradeable (package--upgradeable-packages))
-         (archive-pkgs
-          (mapcar
-           (lambda (name)
-             (let* ((desc (package-get-descriptor name 'installed))
-                    (vc-p (package-vc-p desc))
-                    (descs (cdr (assq name package-archive-contents)))
-                    ;; archive-contents descs are sorted by (priority . version):
-                    ;; the first one is what package.el would actually install.
-                    (pick (car descs))
-                    (url (or (alist-get :url (and pick (package-desc-extras pick)))
-                             (alist-get :url (package-desc-extras desc))
-                             ""))
-                    (pin (or (alist-get name package-pinned-packages) ""))
-                    (commit (and pick (alist-get :commit (package-desc-extras pick))))
-                    (taglag (if vc-p
-                                (package-report--vc-tag-lag desc)
-                              (package-report--archive-tag-lag name url commit)))
-                    ;; `descs' is sorted: the first one of an archive is its latest.
-                    (ver (seq-keep
-                          (lambda (arch)
-                            (when-let* ((d (seq-find
-                                            (lambda (d)
-                                              (equal (package-desc-archive d) arch))
-                                            descs)))
-                              (cons (intern arch)
-                                    (package-version-join (package-desc-version d)))))
-                          cols)))
-               `((name . ,(symbol-name name))
-                 (kind . ,(if vc-p "vc" "archive"))
-                 (installed . ,(package-version-join (package-desc-version desc)))
-                 (pick . ,(if pick (package-desc-archive pick) ""))
-                 (url . ,url)
-                 (pin . ,pin)
-                 (outdated . ,(if (memq name upgradeable) t :false))
-                 ;; empty ver/taglag (nil) serializes as {}
-                 (ver . ,ver)
-                 (taglag . ,taglag))))
-           (sort (mapcar #'car package-alist) #'string<)))
-         (local-pkgs
-          (when (file-directory-p user-lisp-directory)
-            (seq-keep
-             (lambda (dir)
-               (when-let* (((file-directory-p dir))
-                           (els (directory-files dir nil "\\.el\\'")))
-                 (let* ((name (file-name-nondirectory dir))
-                        (main (expand-file-name
-                               (if (member (concat name ".el") els)
-                                   (concat name ".el")
-                                 (car els))
-                               dir))
-                        (version (with-temp-buffer
-                                   (insert-file-contents main)
-                                   (or (lm-package-version) ""))))
-                   `((name . ,name)
-                     (kind . "local")
-                     (installed . ,version)
-                     (pick . "")
-                     (url . "")
-                     (pin . "")
-                     (outdated . :false)
-                     (ver . ())
-                     (taglag . ())))))
-             (directory-files user-lisp-directory t "^[^.]")))))
+         ;; The set that `package-upgrade-all' upgrades: no vc, no built-ins.
+         (upgradeable (package--upgradeable-packages)))
     `((cols . ,(vconcat cols))
-      (packages . ,(vconcat archive-pkgs local-pkgs)))))
+      (packages
+       . ,(vconcat
+           (mapcar (lambda (name)
+                     (package-report--installed name cols upgradeable))
+                   (sort (mapcar #'car package-alist) #'string<))
+           (when (file-directory-p user-lisp-directory)
+             (seq-keep #'package-report--local
+                       (directory-files user-lisp-directory t "^[^.]"))))))))
 
 ;;; HTML
 
@@ -335,8 +335,8 @@ Unknown tokens are left as-is; inserted values are not re-scanned."
 ;;;###autoload
 (defun package-report ()
   "Build the package × archive report and show it in a browser.
-Refreshes archive contents first so the report reflects the latest data.
-Uses `xwidget-webkit' when available, otherwise the system browser."
+Refresh the archive contents first.  Use `xwidget-webkit' if available,
+else the system browser."
   (interactive)
   (package-refresh-contents)
   (package-report--build)
